@@ -163,3 +163,117 @@ pub fn is_success_exit_code(code: i32) -> bool {
     // 0 = OK, 3010 = ERROR_SUCCESS_REBOOT_REQUIRED, 1641 = ERROR_SUCCESS_REBOOT_INITIATED
     code == 0 || code == 3010 || code == 1641
 }
+
+/// Terminates active processes whose executable resides inside `install_dir`.
+/// Returns the paths of terminated processes. Skips the current process.
+#[cfg(windows)]
+pub fn terminate_processes_in_dir(install_dir: &std::path::Path) -> Vec<String> {
+    use std::mem::size_of;
+
+    #[repr(C)]
+    #[allow(non_snake_case)]
+    struct ProcessEntry32W {
+        dwSize: u32,
+        cntUsage: u32,
+        th32ProcessID: u32,
+        th32DefaultHeapID: usize,
+        th32ModuleID: u32,
+        cntThreads: u32,
+        th32ParentProcessID: u32,
+        pcPriClassBase: i32,
+        dwFlags: u32,
+        szExeFile: [u16; 260],
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> isize;
+        fn Process32FirstW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        fn Process32NextW(hSnapshot: isize, lppe: *mut ProcessEntry32W) -> i32;
+        fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> isize;
+        fn QueryFullProcessImageNameW(
+            hProcess: isize,
+            dwFlags: u32,
+            lpExeName: *mut u16,
+            lpdwSize: *mut u32,
+        ) -> i32;
+        fn TerminateProcess(hProcess: isize, uExitCode: u32) -> i32;
+        fn CloseHandle(hObject: isize) -> i32;
+    }
+
+    const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    const INVALID_HANDLE_VALUE: isize = -1;
+
+    let dir_norm = install_dir
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_lowercase();
+    if dir_norm.is_empty() {
+        return Vec::new();
+    }
+
+    let current_pid = std::process::id();
+    let mut terminated = Vec::new();
+
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snap == INVALID_HANDLE_VALUE {
+            return terminated;
+        }
+
+        let mut entry = ProcessEntry32W {
+            dwSize: size_of::<ProcessEntry32W>() as u32,
+            cntUsage: 0,
+            th32ProcessID: 0,
+            th32DefaultHeapID: 0,
+            th32ModuleID: 0,
+            cntThreads: 0,
+            th32ParentProcessID: 0,
+            pcPriClassBase: 0,
+            dwFlags: 0,
+            szExeFile: [0; 260],
+        };
+
+        if Process32FirstW(snap, &mut entry) != 0 {
+            loop {
+                let pid = entry.th32ProcessID;
+                if pid > 4 && pid != current_pid {
+                    let h_proc = OpenProcess(
+                        PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE,
+                        0,
+                        pid,
+                    );
+                    if h_proc != 0 {
+                        let mut buf = [0u16; 1024];
+                        let mut len = buf.len() as u32;
+                        if QueryFullProcessImageNameW(h_proc, 0, buf.as_mut_ptr(), &mut len) != 0 {
+                            let exe_path = String::from_utf16_lossy(&buf[..len as usize]);
+                            let exe_lower = exe_path.to_ascii_lowercase();
+                            if (exe_lower.starts_with(&dir_norm)
+                                && exe_lower.as_bytes().get(dir_norm.len()) == Some(&b'\\'))
+                                && TerminateProcess(h_proc, 1) != 0
+                            {
+                                terminated.push(exe_path);
+                            }
+                        }
+                        let _ = CloseHandle(h_proc);
+                    }
+                }
+                if Process32NextW(snap, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+
+        let _ = CloseHandle(snap);
+    }
+
+    terminated
+}
+
+#[cfg(not(windows))]
+pub fn terminate_processes_in_dir(_install_dir: &std::path::Path) -> Vec<String> {
+    Vec::new()
+}

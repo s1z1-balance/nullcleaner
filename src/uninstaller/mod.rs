@@ -7,7 +7,7 @@ pub mod remnants;
 pub use discovery::{scan_installed_apps, scan_installed_apps_with_prefix};
 pub use executor::{
     detect_installer_kind, execute_native_uninstaller, is_success_exit_code,
-    normalize_uninstall_command, split_command_line,
+    normalize_uninstall_command, split_command_line, terminate_processes_in_dir,
 };
 pub use icons::{app_monogram, extract_app_icon, extract_for_app, resolve_icon_path};
 pub use model::{
@@ -61,6 +61,22 @@ where
             app.display_name
         ),
     });
+
+    if options.terminate_running
+        && let Some(install_dir) = &app.install_location
+        && remnants::is_safe_install_location(install_dir)
+    {
+        let killed = terminate_processes_in_dir(install_dir);
+        if !killed.is_empty() {
+            on_progress(UninstallProgress {
+                app_id: app.id.clone(),
+                app_name: app.display_name.clone(),
+                phase: UninstallPhase::Preparing,
+                fraction: 0.18,
+                detail: format!("Terminated {} active process(es) in install dir...", killed.len()),
+            });
+        }
+    }
 
     if options.run_native_uninstaller {
         let normalized_cmd = normalize_uninstall_command(app, options.prefer_silent);

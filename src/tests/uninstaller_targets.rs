@@ -271,6 +271,7 @@ fn complete_uninstall_executes_native_uninstaller_and_purges_all_remnants_safely
             prefer_silent: false,
             purge_remnants: true,
             clean_mode: CleanMode::Standard,
+            ..Default::default()
         },
         &guard.prefix,
     );
@@ -396,4 +397,66 @@ fn live_system_app_icon_extraction_or_fallback() {
         extracted_count > 0,
         "Expected at least one Windows host app to provide an extractable icon"
     );
+}
+
+#[test]
+fn uninstaller_detects_and_purges_windows_service_remnants() {
+    use crate::uninstaller::{
+        AppSource, InstalledApp, InstallerKind, RemnantKind, purge_app_remnants,
+        scan_app_remnants_with_prefix,
+    };
+
+    let prefix = format!(r"Software\OpenCleanerSvcTest_{}", std::process::id());
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let _ = hkcu.delete_subkey_all(&prefix);
+
+    let install_dir = std::env::temp_dir().join(format!("open-cleaner-svc-app-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&install_dir);
+    std::fs::create_dir_all(&install_dir).expect("create fake install dir");
+
+    let (svc_key, _) = hkcu
+        .create_subkey(format!(r"{prefix}\Services\NebulaHelperSvc"))
+        .expect("create mock service key");
+    svc_key
+        .set_value(
+            "ImagePath",
+            &format!("\"{}\\helper_svc.exe\" --service", install_dir.display()),
+        )
+        .expect("set service ImagePath");
+    drop(svc_key);
+
+    let app = InstalledApp {
+        id: "Test::NebulaHelper".to_string(),
+        registry_subkey: String::new(),
+        display_name: "NebulaHelper".to_string(),
+        display_version: "1.0.0".to_string(),
+        publisher: "NebulaSoft".to_string(),
+        install_date: "2026-01-01".to_string(),
+        install_location: Some(install_dir.clone()),
+        uninstall_string: String::new(),
+        quiet_uninstall_string: None,
+        display_icon: None,
+        estimated_size_bytes: 0,
+        source: AppSource::Win32User,
+        installer_kind: InstallerKind::Generic,
+        icon_image: None,
+    };
+
+    let remnants = scan_app_remnants_with_prefix(&app, &prefix);
+    assert!(
+        remnants.iter().any(|r| r.kind == RemnantKind::WindowsService),
+        "Expected WindowsService remnant to be detected"
+    );
+
+    let (removed, failed, _, _) = purge_app_remnants(&remnants, CleanMode::Standard);
+    assert_eq!(failed, 0);
+    assert!(removed >= 2);
+    assert!(
+        hkcu.open_subkey(format!(r"{prefix}\Services\NebulaHelperSvc"))
+            .is_err(),
+        "Service remnant key should be deleted"
+    );
+
+    let _ = hkcu.delete_subkey_all(&prefix);
+    let _ = std::fs::remove_dir_all(&install_dir);
 }

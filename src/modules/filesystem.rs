@@ -105,6 +105,9 @@ impl FileSystemCleaner {
                     CleanResult::DryRunFound(s) => {
                         report.record_scanned(memory_dmp, s, "Kernel Memory Dump")
                     }
+                    CleanResult::ScheduledReboot(s) => {
+                        report.record_scheduled_reboot(memory_dmp, s, "Kernel Memory Dump")
+                    }
                     CleanResult::SkippedLocked(s) => {
                         report.record_skipped_locked(memory_dmp, s, "Kernel Memory Dump")
                     }
@@ -546,6 +549,49 @@ impl FileSystemCleaner {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Runs `DISM /Online /Cleanup-Image /StartComponentCleanup /NoRestart` to reclaim WinSxS space.
+    /// Requires administrator privileges.
+    #[allow(dead_code)]
+    pub fn run_winsxs_cleanup() -> Result<String, String> {
+        let hklm = winreg::RegKey::predef(winreg::enums::HKEY_LOCAL_MACHINE);
+        if hklm
+            .open_subkey_with_flags(
+                r"SOFTWARE\Microsoft\Windows\CurrentVersion",
+                winreg::enums::KEY_SET_VALUE,
+            )
+            .is_err()
+        {
+            return Err("requires administrator privileges for WinSxS component cleanup".to_string());
+        }
+
+        let out = std::process::Command::new("dism.exe")
+            .args([
+                "/Online",
+                "/Cleanup-Image",
+                "/StartComponentCleanup",
+                "/NoRestart",
+            ])
+            .output()
+            .map_err(|e| format!("failed to launch DISM: {e}"))?;
+
+        let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        if out.status.success() {
+            Ok(if stdout.is_empty() {
+                "WinSxS component store cleanup completed.".to_string()
+            } else {
+                stdout
+            })
+        } else {
+            let msg = if stderr.is_empty() { stdout } else { stderr };
+            Err(if msg.is_empty() {
+                format!("DISM exited with status {}", out.status)
+            } else {
+                msg
+            })
         }
     }
 }

@@ -1,10 +1,92 @@
 use std::fs::{self, OpenOptions};
 use std::io::{self, ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 use super::{CleanMode, ModuleReport};
 
 const CHUNK_SIZE: usize = 64 * 1024; // 64 KB overwrite buffer
+
+/// Policy options controlling age filtering, path exclusions, and reboot-deferred deletion.
+#[derive(Debug, Clone, Default)]
+pub struct CleanOptions {
+    /// Only process files whose last-modified timestamp is at least this many days old.
+    pub min_age_days: Option<u64>,
+    /// Case-insensitive path substrings/prefixes to skip during scanning and deletion.
+    pub exclusions: Vec<String>,
+    /// Queue locked files for deletion on next Windows reboot via `MoveFileExW`.
+    pub schedule_locked_on_reboot: bool,
+}
+
+struct PreparedCleanOptions {
+    cutoff_time: Option<SystemTime>,
+    exclusions_lower: Vec<String>,
+    schedule_locked_on_reboot: bool,
+}
+
+impl PreparedCleanOptions {
+    fn from_options(opts: &CleanOptions) -> Self {
+        let cutoff_time = opts
+            .min_age_days
+            .and_then(|days| SystemTime::now().checked_sub(Duration::from_secs(days * 86_400)));
+        let exclusions_lower = opts
+            .exclusions
+            .iter()
+            .map(|e| e.trim().to_ascii_lowercase())
+            .filter(|e| !e.is_empty())
+            .collect();
+        Self {
+            cutoff_time,
+            exclusions_lower,
+            schedule_locked_on_reboot: opts.schedule_locked_on_reboot,
+        }
+    }
+
+    #[inline]
+    fn is_excluded(&self, path: &Path) -> bool {
+        if self.exclusions_lower.is_empty() {
+            return false;
+        }
+        let lower = path.to_string_lossy().to_ascii_lowercase();
+        self.exclusions_lower
+            .iter()
+            .any(|pattern| lower.contains(pattern))
+    }
+
+    #[inline]
+    fn is_old_enough(&self, metadata: &fs::Metadata) -> bool {
+        let Some(cutoff) = self.cutoff_time else {
+            return true;
+        };
+        metadata
+            .modified()
+            .map(|mtime| mtime <= cutoff)
+            .unwrap_or(false)
+    }
+}
+
+#[cfg(windows)]
+fn schedule_delete_on_reboot(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MoveFileExW(
+            lpExistingFileName: *const u16,
+            lpNewFileName: *const u16,
+            dwFlags: u32,
+        ) -> i32;
+    }
+
+    const MOVEFILE_DELAY_UNTIL_REBOOT: u32 = 0x0000_0004;
+
+    let wide: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe { MoveFileExW(wide.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) != 0 }
+}
 
 #[cfg(windows)]
 fn probe_delete_access(path: &Path, is_readonly: bool) -> io::Result<()> {
@@ -143,6 +225,7 @@ fn try_posix_unlink(path: &Path) -> bool {
 pub enum CleanResult {
     Cleaned(u64),
     DryRunFound(u64),
+    ScheduledReboot(u64),
     SkippedLocked(u64),
     SkippedPermission(u64),
     Failed(u64, String),
@@ -150,6 +233,15 @@ pub enum CleanResult {
 
 /// Securely deletes a single file with native permission recovery and optional zero-fill
 pub fn secure_delete_file(path: &Path, mode: CleanMode) -> CleanResult {
+    secure_delete_file_with_options(path, mode, false)
+}
+
+/// Securely deletes a single file, optionally queuing locked files for deletion on reboot.
+pub fn secure_delete_file_with_options(
+    path: &Path,
+    mode: CleanMode,
+    schedule_reboot: bool,
+) -> CleanResult {
     let metadata = match fs::symlink_metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == ErrorKind::NotFound => return CleanResult::Cleaned(0),
@@ -192,7 +284,15 @@ pub fn secure_delete_file(path: &Path, mode: CleanMode) -> CleanResult {
         && let Err(e) = sanitize_file_data(path, file_size)
     {
         // If sanitization fails due to access/lock, return appropriate skipped result
-        return map_io_error(e, file_size);
+        let mapped = map_io_error(e, file_size);
+        #[cfg(windows)]
+        if schedule_reboot
+            && matches!(mapped, CleanResult::SkippedLocked(_))
+            && schedule_delete_on_reboot(path)
+        {
+            return CleanResult::ScheduledReboot(file_size);
+        }
+        return mapped;
     }
 
     // Native file removal with Windows NTFS POSIX unlink fallback for shared-open files
@@ -203,7 +303,15 @@ pub fn secure_delete_file(path: &Path, mode: CleanMode) -> CleanResult {
             if try_posix_unlink(path) {
                 return CleanResult::Cleaned(file_size);
             }
-            map_io_error(e, file_size)
+            let mapped = map_io_error(e, file_size);
+            #[cfg(windows)]
+            if schedule_reboot
+                && matches!(mapped, CleanResult::SkippedLocked(_))
+                && schedule_delete_on_reboot(path)
+            {
+                return CleanResult::ScheduledReboot(file_size);
+            }
+            mapped
         }
     }
 }
@@ -243,7 +351,63 @@ fn map_io_error(err: io::Error, file_size: u64) -> CleanResult {
     CleanResult::Failed(file_size, err.to_string())
 }
 
-/// Recursively cleans directory contents based on an optional filename predicate
+static GLOBAL_CLEAN_OPTIONS: std::sync::OnceLock<std::sync::RwLock<CleanOptions>> =
+    std::sync::OnceLock::new();
+
+pub fn set_global_clean_options(opts: CleanOptions) {
+    let lock = GLOBAL_CLEAN_OPTIONS.get_or_init(|| std::sync::RwLock::new(CleanOptions::default()));
+    if let Ok(mut guard) = lock.write() {
+        *guard = opts;
+    }
+}
+
+pub fn global_clean_options() -> CleanOptions {
+    GLOBAL_CLEAN_OPTIONS
+        .get()
+        .and_then(|lock| lock.read().ok().map(|g| g.clone()))
+        .unwrap_or_default()
+}
+
+fn is_reparse_point(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn process_file_entry(
+    path: PathBuf,
+    metadata: &fs::Metadata,
+    mode: CleanMode,
+    schedule_reboot: bool,
+    report: &mut ModuleReport,
+    category_desc: &str,
+) {
+    if mode.is_dry_run() {
+        report.record_scanned(path, metadata.len(), category_desc);
+        return;
+    }
+    match secure_delete_file_with_options(&path, mode, schedule_reboot) {
+        CleanResult::Cleaned(size) => report.record_cleaned(path, size, category_desc),
+        CleanResult::DryRunFound(size) => report.record_scanned(path, size, category_desc),
+        CleanResult::ScheduledReboot(size) => {
+            report.record_scheduled_reboot(path, size, category_desc)
+        }
+        CleanResult::SkippedLocked(size) => report.record_skipped_locked(path, size, category_desc),
+        CleanResult::SkippedPermission(size) => {
+            report.record_skipped_permission(path, size, category_desc)
+        }
+        CleanResult::Failed(size, err) => report.record_failed(path, size, err, category_desc),
+    }
+}
+
+/// Recursively cleans directory contents based on an optional filename predicate.
 pub fn clean_directory_contents<F>(
     dir_path: &Path,
     recursive: bool,
@@ -255,6 +419,63 @@ pub fn clean_directory_contents<F>(
 ) where
     F: Fn(&Path) -> bool,
 {
+    let opts = global_clean_options();
+    clean_directory_contents_with_options(
+        dir_path,
+        recursive,
+        preserve_root,
+        filter,
+        mode,
+        &opts,
+        report,
+        category_desc,
+    );
+}
+
+/// Recursively cleans directory contents with explicit TTL, exclusion, and reboot-queue options.
+#[allow(clippy::too_many_arguments)]
+pub fn clean_directory_contents_with_options<F>(
+    dir_path: &Path,
+    recursive: bool,
+    preserve_root: bool,
+    filter: &F,
+    mode: CleanMode,
+    options: &CleanOptions,
+    report: &mut ModuleReport,
+    category_desc: &str,
+) where
+    F: Fn(&Path) -> bool,
+{
+    let prepared = PreparedCleanOptions::from_options(options);
+    clean_directory_prepared(
+        dir_path,
+        recursive,
+        preserve_root,
+        filter,
+        mode,
+        &prepared,
+        report,
+        category_desc,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn clean_directory_prepared<F>(
+    dir_path: &Path,
+    recursive: bool,
+    preserve_root: bool,
+    filter: &F,
+    mode: CleanMode,
+    prepared: &PreparedCleanOptions,
+    report: &mut ModuleReport,
+    category_desc: &str,
+) where
+    F: Fn(&Path) -> bool,
+{
+    if prepared.is_excluded(dir_path) {
+        return;
+    }
+
     let entries = match fs::read_dir(dir_path) {
         Ok(e) => e,
         Err(e) => {
@@ -282,53 +503,44 @@ pub fn clean_directory_contents<F>(
             Err(_) => continue,
         };
 
-        #[cfg(windows)]
-        let is_reparse = {
-            use std::os::windows::fs::MetadataExt;
-            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-            metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        };
-        #[cfg(not(windows))]
-        let is_reparse = metadata.file_type().is_symlink();
-
-        if is_reparse {
-            // Safely skip junctions/reparse points without marking the target as failed
+        if is_reparse_point(&metadata) {
             continue;
         }
 
         let path = entry.path();
-        let file_type = metadata.file_type();
+        if prepared.is_excluded(&path) {
+            continue;
+        }
 
+        let file_type = metadata.file_type();
         if file_type.is_dir() {
             if recursive {
-                clean_directory_contents(&path, true, false, filter, mode, report, category_desc);
-                // Attempt to remove now-empty directory if allowed
+                clean_directory_prepared(
+                    &path,
+                    true,
+                    false,
+                    filter,
+                    mode,
+                    prepared,
+                    report,
+                    category_desc,
+                );
                 if !mode.is_dry_run() {
                     let _ = fs::remove_dir(&path);
                 }
             }
-        } else if (file_type.is_file() || file_type.is_symlink()) && filter(&path) {
-            if mode.is_dry_run() {
-                report.record_scanned(path, metadata.len(), category_desc);
-                continue;
-            }
-            match secure_delete_file(&path, mode) {
-                CleanResult::Cleaned(size) => {
-                    report.record_cleaned(path, size, category_desc);
-                }
-                CleanResult::DryRunFound(size) => {
-                    report.record_scanned(path, size, category_desc);
-                }
-                CleanResult::SkippedLocked(size) => {
-                    report.record_skipped_locked(path, size, category_desc);
-                }
-                CleanResult::SkippedPermission(size) => {
-                    report.record_skipped_permission(path, size, category_desc);
-                }
-                CleanResult::Failed(size, err) => {
-                    report.record_failed(path, size, err, category_desc);
-                }
-            }
+        } else if (file_type.is_file() || file_type.is_symlink())
+            && prepared.is_old_enough(&metadata)
+            && filter(&path)
+        {
+            process_file_entry(
+                path,
+                &metadata,
+                mode,
+                prepared.schedule_locked_on_reboot,
+                report,
+                category_desc,
+            );
         }
     }
 
@@ -350,13 +562,46 @@ pub fn clean_directory_contents_parallel<F>(
 ) where
     F: Fn(&Path) -> bool + Sync,
 {
+    let opts = global_clean_options();
+    clean_directory_contents_parallel_with_options(
+        dir_path,
+        recursive,
+        preserve_root,
+        filter,
+        mode,
+        &opts,
+        report,
+        category_desc,
+    );
+}
+
+/// Parallelized top-level directory cleaner with explicit policy options.
+#[allow(clippy::too_many_arguments)]
+pub fn clean_directory_contents_parallel_with_options<F>(
+    dir_path: &Path,
+    recursive: bool,
+    preserve_root: bool,
+    filter: &F,
+    mode: CleanMode,
+    options: &CleanOptions,
+    report: &mut ModuleReport,
+    category_desc: &str,
+) where
+    F: Fn(&Path) -> bool + Sync,
+{
+    let prepared = PreparedCleanOptions::from_options(options);
+    if prepared.is_excluded(dir_path) {
+        return;
+    }
+
     if !recursive {
-        clean_directory_contents(
+        clean_directory_prepared(
             dir_path,
             false,
             preserve_root,
             filter,
             mode,
+            &prepared,
             report,
             category_desc,
         );
@@ -388,45 +633,30 @@ pub fn clean_directory_contents_parallel<F>(
             Err(_) => continue,
         };
 
-        #[cfg(windows)]
-        let is_reparse = {
-            use std::os::windows::fs::MetadataExt;
-            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-            metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-        };
-        #[cfg(not(windows))]
-        let is_reparse = metadata.file_type().is_symlink();
-
-        if is_reparse {
+        if is_reparse_point(&metadata) {
             continue;
         }
 
         let path = entry.path();
+        if prepared.is_excluded(&path) {
+            continue;
+        }
+
         let file_type = metadata.file_type();
         if file_type.is_dir() {
             subdirs.push(path);
-        } else if (file_type.is_file() || file_type.is_symlink()) && filter(&path) {
-            if mode.is_dry_run() {
-                report.record_scanned(path, metadata.len(), category_desc);
-                continue;
-            }
-            match secure_delete_file(&path, mode) {
-                CleanResult::Cleaned(size) => {
-                    report.record_cleaned(path, size, category_desc);
-                }
-                CleanResult::DryRunFound(size) => {
-                    report.record_scanned(path, size, category_desc);
-                }
-                CleanResult::SkippedLocked(size) => {
-                    report.record_skipped_locked(path, size, category_desc);
-                }
-                CleanResult::SkippedPermission(size) => {
-                    report.record_skipped_permission(path, size, category_desc);
-                }
-                CleanResult::Failed(size, err) => {
-                    report.record_failed(path, size, err, category_desc);
-                }
-            }
+        } else if (file_type.is_file() || file_type.is_symlink())
+            && prepared.is_old_enough(&metadata)
+            && filter(&path)
+        {
+            process_file_entry(
+                path,
+                &metadata,
+                mode,
+                prepared.schedule_locked_on_reboot,
+                report,
+                category_desc,
+            );
         }
     }
 
@@ -454,12 +684,13 @@ pub fn clean_directory_contents_parallel<F>(
                             break;
                         }
                         let sub = &subdirs[idx];
-                        clean_directory_contents(
+                        clean_directory_prepared(
                             sub,
                             true,
                             false,
                             filter,
                             mode,
+                            &prepared,
                             &mut local,
                             category_desc,
                         );
@@ -480,7 +711,16 @@ pub fn clean_directory_contents_parallel<F>(
             }
         }
     } else if let Some(sub) = subdirs.first() {
-        clean_directory_contents(sub, true, false, filter, mode, report, category_desc);
+        clean_directory_prepared(
+            sub,
+            true,
+            false,
+            filter,
+            mode,
+            &prepared,
+            report,
+            category_desc,
+        );
         if !mode.is_dry_run() {
             let _ = fs::remove_dir(sub);
         }

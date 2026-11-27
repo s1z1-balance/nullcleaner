@@ -9,6 +9,7 @@ mod ui;
 pub mod uninstaller;
 mod updater;
 
+use core::cleaner::{CleanOptions, set_global_clean_options};
 use core::ui::{
     TerminalTheme, init_terminal, render_launcher_header, render_module_card,
     render_module_summary, render_suite_summary,
@@ -17,7 +18,8 @@ use core::{CleanMode, SuiteReport};
 use modules::CleanerModule;
 use modules::browser::BrowserPrivacyEraser;
 use modules::filesystem::FileSystemCleaner;
-use modules::registry::RegistryAnalyzer;
+use modules::registry::{RegistryAnalyzer, default_registry_backup_dir};
+use modules::startup;
 use std::env;
 use std::io::{self, BufRead, Write};
 
@@ -37,68 +39,96 @@ Options:
                               1, fs, filesystem    File System Purifier
                               2, browser           Browser Privacy Eraser
                               3, registry          Registry Analyzer & Verifier
+                              privacy, graphics, apps, devtools
                               all                  Run all modules sequentially [Default]
+  --age-days <N>            Only scan/clean files modified at least N days ago
+  --exclude <PATTERN>       Exclude paths matching substring (repeatable)
+  --reboot-locked           Queue locked files for deletion on next Windows reboot
+  --backup-reg              Export deleted registry keys to .reg backup before cleaning
+  --json                    Emit machine-readable JSON output (implies clean stdout)
+  --startup-list            List Windows startup entries and their enabled state
+  --startup-enable <NAME>   Enable a Windows startup Run entry via StartupApproved
+  --startup-disable <NAME>  Disable a Windows startup Run entry via StartupApproved
+  --uninstall-list          List installed Win32/AppX applications
+  --bloat-list              List detected removable Windows bloatware items
+  --winsxs-cleanup          Run DISM StartComponentCleanup (requires admin)
   -v, --verbose             Print individual item paths
   -h, --help                Show this help screen
 "#
     );
 }
 
-fn run_pipeline(modules: &[Box<dyn CleanerModule>], mode: CleanMode, verbose: bool) -> SuiteReport {
-    render_launcher_header(mode);
-
-    // Render overview cards for all queued modules
-    for m in modules {
-        render_module_card(
-            m.id(),
-            m.name(),
-            "QUEUED",
-            m.targets_summary(),
-            m.safety_level(),
-        );
+fn run_pipeline(
+    modules: &[Box<dyn CleanerModule>],
+    mode: CleanMode,
+    verbose: bool,
+    json_output: bool,
+) -> SuiteReport {
+    if !json_output {
+        render_launcher_header(mode);
+        for m in modules {
+            render_module_card(
+                m.id(),
+                m.name(),
+                "QUEUED",
+                m.targets_summary(),
+                m.safety_level(),
+            );
+        }
+        println!();
     }
-    println!();
 
     let mut suite_report = SuiteReport::default();
 
     for m in modules {
-        println!(
-            "  {}▶ Executing [{}]: {}{}...",
-            TerminalTheme::ACCENT_CYAN,
-            m.id(),
-            m.name(),
-            TerminalTheme::RESET
-        );
-
-        let report = m.execute(mode);
-        render_module_summary(&report);
-
-        if verbose && !report.details.is_empty() {
+        if !json_output {
             println!(
-                "    {}Detailed Entries (sample):{}",
-                TerminalTheme::DIM,
+                "  {}▶ Executing [{}]: {}{}...",
+                TerminalTheme::ACCENT_CYAN,
+                m.id(),
+                m.name(),
                 TerminalTheme::RESET
             );
-            for (idx, item) in report.details.iter().take(15).enumerate() {
-                println!(
-                    "      [{:>2}] {:?} | {:<12} | {} [{}]",
-                    idx + 1,
-                    item.status,
-                    core::ui::format_bytes(item.size_bytes),
-                    item.path.display(),
-                    item.description
-                );
-            }
-            if report.details.len() > 15 {
-                println!("      ... and {} more items", report.details.len() - 15);
-            }
         }
 
-        println!();
+        let report = m.execute(mode);
+
+        if !json_output {
+            render_module_summary(&report);
+            if verbose && !report.details.is_empty() {
+                println!(
+                    "    {}Detailed Entries (sample):{}",
+                    TerminalTheme::DIM,
+                    TerminalTheme::RESET
+                );
+                for (idx, item) in report.details.iter().take(15).enumerate() {
+                    println!(
+                        "      [{:>2}] {:?} | {:<12} | {} [{}]",
+                        idx + 1,
+                        item.status,
+                        core::ui::format_bytes(item.size_bytes),
+                        item.path.display(),
+                        item.description
+                    );
+                }
+                if report.details.len() > 15 {
+                    println!("      ... and {} more items", report.details.len() - 15);
+                }
+            }
+            println!();
+        }
+
         suite_report.add_report(report);
     }
 
-    render_suite_summary(&suite_report, mode);
+    if json_output {
+        match serde_json::to_string_pretty(&suite_report) {
+            Ok(json) => println!("{json}"),
+            Err(err) => eprintln!("JSON serialization error: {err}"),
+        }
+    } else {
+        render_suite_summary(&suite_report, mode);
+    }
     suite_report
 }
 
@@ -194,7 +224,7 @@ fn interactive_menu() {
                 Box::new(BrowserPrivacyEraser::new()),
                 Box::new(RegistryAnalyzer::new()),
             ];
-            run_pipeline(&modules, CleanMode::DryRun, true);
+            run_pipeline(&modules, CleanMode::DryRun, true, false);
         }
         "C" => {
             let modules: Vec<Box<dyn CleanerModule>> = vec![
@@ -202,7 +232,7 @@ fn interactive_menu() {
                 Box::new(BrowserPrivacyEraser::new()),
                 Box::new(RegistryAnalyzer::new()),
             ];
-            run_pipeline(&modules, CleanMode::Standard, false);
+            run_pipeline(&modules, CleanMode::Standard, false, false);
         }
         "Z" => {
             let modules: Vec<Box<dyn CleanerModule>> = vec![
@@ -210,19 +240,19 @@ fn interactive_menu() {
                 Box::new(BrowserPrivacyEraser::new()),
                 Box::new(RegistryAnalyzer::new()),
             ];
-            run_pipeline(&modules, CleanMode::SecureZero, false);
+            run_pipeline(&modules, CleanMode::SecureZero, false, false);
         }
         "1" => {
             let modules: Vec<Box<dyn CleanerModule>> = vec![Box::new(FileSystemCleaner::new())];
-            run_pipeline(&modules, CleanMode::Standard, true);
+            run_pipeline(&modules, CleanMode::Standard, true, false);
         }
         "2" => {
             let modules: Vec<Box<dyn CleanerModule>> = vec![Box::new(BrowserPrivacyEraser::new())];
-            run_pipeline(&modules, CleanMode::Standard, true);
+            run_pipeline(&modules, CleanMode::Standard, true, false);
         }
         "3" => {
             let modules: Vec<Box<dyn CleanerModule>> = vec![Box::new(RegistryAnalyzer::new())];
-            run_pipeline(&modules, CleanMode::DryRun, true);
+            run_pipeline(&modules, CleanMode::DryRun, true, false);
         }
         "Q" => {
             println!("Exiting nullcleaner.");
@@ -234,9 +264,17 @@ fn interactive_menu() {
                 Box::new(BrowserPrivacyEraser::new()),
                 Box::new(RegistryAnalyzer::new()),
             ];
-            run_pipeline(&modules, CleanMode::DryRun, false);
+            run_pipeline(&modules, CleanMode::DryRun, false, false);
         }
     }
+}
+
+fn build_registry_analyzer(backup_reg: bool) -> RegistryAnalyzer {
+    let mut reg = RegistryAnalyzer::new();
+    if backup_reg && let Some(dir) = default_registry_backup_dir() {
+        reg = reg.with_backup_dir(dir);
+    }
+    reg
 }
 
 fn main() {
@@ -258,6 +296,15 @@ fn main() {
     let mut mode = CleanMode::DryRun;
     let mut selected_module = "all".to_string();
     let mut verbose = false;
+    let mut json_output = false;
+    let mut backup_reg = false;
+    let mut clean_opts = CleanOptions::default();
+
+    let mut list_startup = false;
+    let mut startup_toggle: Option<(String, bool)> = None;
+    let mut list_apps = false;
+    let mut list_bloat = false;
+    let mut winsxs_cleanup = false;
 
     let mut i = 1;
     while i < args.len() {
@@ -266,17 +313,46 @@ fn main() {
                 print_help();
                 return;
             }
-            "-s" | "--scan" | "--dry-run" => {
-                mode = CleanMode::DryRun;
+            "-s" | "--scan" | "--dry-run" => mode = CleanMode::DryRun,
+            "-c" | "--clean" => mode = CleanMode::Standard,
+            "-z" | "--secure" => mode = CleanMode::SecureZero,
+            "-v" | "--verbose" => verbose = true,
+            "--json" => json_output = true,
+            "--reboot-locked" => clean_opts.schedule_locked_on_reboot = true,
+            "--backup-reg" => backup_reg = true,
+            "--startup-list" => list_startup = true,
+            "--uninstall-list" => list_apps = true,
+            "--bloat-list" => list_bloat = true,
+            "--winsxs-cleanup" => winsxs_cleanup = true,
+            "--startup-enable" => {
+                if i + 1 < args.len() {
+                    startup_toggle = Some((args[i + 1].clone(), true));
+                    i += 1;
+                }
             }
-            "-c" | "--clean" => {
-                mode = CleanMode::Standard;
+            "--startup-disable" => {
+                if i + 1 < args.len() {
+                    startup_toggle = Some((args[i + 1].clone(), false));
+                    i += 1;
+                }
             }
-            "-z" | "--secure" => {
-                mode = CleanMode::SecureZero;
+            "--age-days" => {
+                if i + 1 < args.len() {
+                    match args[i + 1].parse::<u64>() {
+                        Ok(days) => clean_opts.min_age_days = Some(days),
+                        Err(_) => {
+                            eprintln!("Invalid --age-days value: {}", args[i + 1]);
+                            return;
+                        }
+                    }
+                    i += 1;
+                }
             }
-            "-v" | "--verbose" => {
-                verbose = true;
+            "--exclude" => {
+                if i + 1 < args.len() {
+                    clean_opts.exclusions.push(args[i + 1].clone());
+                    i += 1;
+                }
             }
             "-m" | "--module" => {
                 if i + 1 < args.len() {
@@ -290,6 +366,116 @@ fn main() {
             }
         }
         i += 1;
+    }
+
+    set_global_clean_options(clean_opts);
+
+    if list_startup {
+        let items = startup::list_startup_items("");
+        if json_output {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&items).unwrap_or_else(|_| "[]".to_string())
+            );
+        } else {
+            for item in items {
+                println!(
+                    "[{}] {} | {} -> {}",
+                    if item.enabled { "ENABLED" } else { "DISABLED" },
+                    item.source,
+                    item.name,
+                    item.command
+                );
+            }
+        }
+        return;
+    }
+
+    if let Some((name, enabled)) = startup_toggle {
+        match startup::set_startup_enabled("", &name, enabled) {
+            Ok(()) => println!(
+                "Startup entry '{name}' is now {}.",
+                if enabled { "ENABLED" } else { "DISABLED" }
+            ),
+            Err(err) => eprintln!("Failed to update startup entry '{name}': {err}"),
+        }
+        return;
+    }
+
+    if list_apps {
+        let apps = uninstaller::scan_installed_apps();
+        if json_output {
+            let summary: Vec<serde_json::Value> = apps
+                .iter()
+                .map(|a| {
+                    serde_json::json!({
+                        "id": a.id,
+                        "name": a.display_name,
+                        "version": a.display_version,
+                        "publisher": a.publisher,
+                        "size_bytes": a.estimated_size_bytes,
+                        "source": a.source.badge_label(),
+                        "installer": a.installer_kind.label(),
+                    })
+                })
+                .collect();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&summary).unwrap_or_else(|_| "[]".to_string())
+            );
+        } else {
+            for a in apps {
+                println!(
+                    "[{}] {} ({}) - {}",
+                    a.source.badge_label(),
+                    a.display_name,
+                    a.display_version,
+                    core::ui::format_bytes(a.estimated_size_bytes)
+                );
+            }
+        }
+        return;
+    }
+
+    if list_bloat {
+        let items = bloat::scan_bloatware();
+        if json_output {
+            let summary: Vec<serde_json::Value> = items
+                .iter()
+                .map(|b| {
+                    serde_json::json!({
+                        "id": b.id,
+                        "name": b.name,
+                        "category": b.category.label(),
+                        "risk": b.risk.label(),
+                        "description": b.description,
+                    })
+                })
+                .collect();
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&summary).unwrap_or_else(|_| "[]".to_string())
+            );
+        } else {
+            for b in items {
+                println!(
+                    "[{} | {}] {} - {}",
+                    b.risk.label(),
+                    b.category.label(),
+                    b.name,
+                    b.description
+                );
+            }
+        }
+        return;
+    }
+
+    if winsxs_cleanup {
+        match FileSystemCleaner::run_winsxs_cleanup() {
+            Ok(msg) => println!("{msg}"),
+            Err(err) => eprintln!("WinSxS cleanup failed: {err}"),
+        }
+        return;
     }
 
     let mut modules: Vec<Box<dyn CleanerModule>> = Vec::new();
@@ -314,7 +500,7 @@ fn main() {
             modules.push(Box::new(modules::devtools::DevToolsCleaner::new()));
         }
         "3" | "registry" => {
-            modules.push(Box::new(RegistryAnalyzer::new()));
+            modules.push(Box::new(build_registry_analyzer(backup_reg)));
         }
         "all" => {
             modules.push(Box::new(FileSystemCleaner::new()));
@@ -323,19 +509,28 @@ fn main() {
             modules.push(Box::new(modules::graphics::GraphicsCleaner::new()));
             modules.push(Box::new(modules::apps::AppCacheCleaner::new()));
             modules.push(Box::new(modules::devtools::DevToolsCleaner::new()));
-            modules.push(Box::new(RegistryAnalyzer::new()));
+            modules.push(Box::new(build_registry_analyzer(backup_reg)));
         }
         other => {
             let is_safe_rule = modules::rules::catalog()
                 .map(|catalog| catalog.rules.iter().any(|rule| rule.id == other))
                 .unwrap_or(false);
             if is_safe_rule {
-                render_launcher_header(mode);
                 let report = modules::execute_target(other, mode);
-                render_module_summary(&report);
                 let mut suite = SuiteReport::default();
                 suite.add_report(report);
-                render_suite_summary(&suite, mode);
+                if json_output {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&suite).unwrap_or_else(|_| "{}".to_string())
+                    );
+                } else {
+                    render_launcher_header(mode);
+                    if let Some(first) = suite.module_reports.first() {
+                        render_module_summary(first);
+                    }
+                    render_suite_summary(&suite, mode);
+                }
                 return;
             }
             eprintln!(
@@ -345,5 +540,5 @@ fn main() {
         }
     }
 
-    run_pipeline(&modules, mode, verbose);
+    run_pipeline(&modules, mode, verbose, json_output);
 }

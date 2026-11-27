@@ -15,36 +15,91 @@ const APPX_PACKAGES_REL: &str = "Software\\Classes\\Local Settings\\Software\\Mi
 
 /// Enumerates all user-facing installed applications on the host system
 /// across 64-bit HKLM, 32-bit WOW6432Node HKLM, Current User HKCU, and UWP/MSIX AppX repositories.
+///
+/// Uses a two-stage parallel pipeline:
+/// 1. Parallel registry enumeration across the 4 catalogs.
+/// 2. Parallel disk size estimation, timestamp fallback, and icon extraction.
 pub fn scan_installed_apps() -> Vec<InstalledApp> {
-    let mut apps = Vec::new();
+    let mut hklm64_apps = Vec::new();
+    let mut hklm32_apps = Vec::new();
+    let mut hkcu_apps = Vec::new();
+    let mut appx_apps = Vec::new();
+
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+            let mut local_seen = HashSet::new();
+            collect_uninstall_hive_raw(
+                &hklm,
+                UNINSTALL_REL_X64,
+                AppSource::Win32Machine64,
+                &mut hklm64_apps,
+                &mut local_seen,
+            );
+        });
+        s.spawn(|| {
+            let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+            let mut local_seen = HashSet::new();
+            collect_uninstall_hive_raw(
+                &hklm,
+                UNINSTALL_REL_X86,
+                AppSource::Win32Machine32,
+                &mut hklm32_apps,
+                &mut local_seen,
+            );
+        });
+        s.spawn(|| {
+            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+            let mut local_seen = HashSet::new();
+            collect_uninstall_hive_raw(
+                &hkcu,
+                UNINSTALL_REL_X64,
+                AppSource::Win32User,
+                &mut hkcu_apps,
+                &mut local_seen,
+            );
+        });
+        s.spawn(|| {
+            let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+            let mut local_seen = HashSet::new();
+            collect_appx_repository_raw(&hkcu, APPX_PACKAGES_REL, &mut appx_apps, &mut local_seen);
+        });
+    });
+
     let mut seen = HashSet::new();
-
-    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-
-    scan_uninstall_hive(
-        &hklm,
-        UNINSTALL_REL_X64,
-        AppSource::Win32Machine64,
-        &mut apps,
-        &mut seen,
+    let mut candidates = Vec::with_capacity(
+        hklm64_apps.len() + hklm32_apps.len() + hkcu_apps.len() + appx_apps.len(),
     );
-    scan_uninstall_hive(
-        &hklm,
-        UNINSTALL_REL_X86,
-        AppSource::Win32Machine32,
-        &mut apps,
-        &mut seen,
-    );
-    scan_uninstall_hive(
-        &hkcu,
-        UNINSTALL_REL_X64,
-        AppSource::Win32User,
-        &mut apps,
-        &mut seen,
-    );
-    scan_appx_repository(&hkcu, APPX_PACKAGES_REL, &mut apps, &mut seen);
 
+    for (dedup_key, cand) in hklm64_apps
+        .into_iter()
+        .chain(hklm32_apps)
+        .chain(hkcu_apps)
+        .chain(appx_apps)
+    {
+        if seen.insert(dedup_key) {
+            candidates.push(cand);
+        }
+    }
+
+    // Parallel enrichment of filesystem sizes, install dates, and icon extraction
+    if candidates.len() > 1 {
+        let worker_count = candidates.len().min(8);
+        let chunk_size = candidates.len().div_ceil(worker_count);
+        std::thread::scope(|s| {
+            for chunk in candidates.chunks_mut(chunk_size) {
+                s.spawn(|| {
+                    for item in chunk {
+                        enrich_installed_app(item);
+                    }
+                });
+            }
+        });
+    } else if let Some(item) = candidates.first_mut() {
+        enrich_installed_app(item);
+    }
+
+    let mut apps: Vec<InstalledApp> = candidates.into_iter().map(|c| c.app).collect();
     apps.sort_by(|a, b| {
         a.display_name
             .to_lowercase()
@@ -88,11 +143,35 @@ pub fn scan_installed_apps_with_prefix(prefix: &str) -> Vec<InstalledApp> {
     apps
 }
 
-fn scan_uninstall_hive(
+struct RawAppCandidate {
+    app: InstalledApp,
+    raw_date: String,
+    estimated_kb: u32,
+}
+
+fn enrich_installed_app(cand: &mut RawAppCandidate) {
+    let app = &mut cand.app;
+    app.install_date = normalize_install_date(&cand.raw_date, app.install_location.as_deref());
+    app.estimated_size_bytes = if cand.estimated_kb > 0 {
+        (cand.estimated_kb as u64) * 1024
+    } else if let Some(loc) = &app.install_location {
+        let depth = if app.source == AppSource::WindowsStoreAppX {
+            2
+        } else {
+            3
+        };
+        bounded_directory_size(loc, depth)
+    } else {
+        0
+    };
+    app.icon_image = super::icons::extract_for_app(app);
+}
+
+fn collect_uninstall_hive_raw(
     root: &RegKey,
     subkey_path: &str,
     source: AppSource,
-    out: &mut Vec<InstalledApp>,
+    out: &mut Vec<(String, RawAppCandidate)>,
     seen: &mut HashSet<String>,
 ) {
     let Ok(uninstall_key) = root.open_subkey_with_flags(subkey_path, KEY_READ) else {
@@ -104,18 +183,16 @@ fn scan_uninstall_hive(
             continue;
         };
 
-        // Filter 1: Skip SystemComponent == 1
         let system_component: u32 = app_key.get_value("SystemComponent").unwrap_or(0);
         if system_component == 1 {
             continue;
         }
 
-        // Filter 2: Skip updates, hotfixes, and sub-packages with a ParentKeyName
         let release_type: String = app_key.get_value("ReleaseType").unwrap_or_default();
         let release_lower = release_type.trim().to_ascii_lowercase();
         if matches!(
             release_lower.as_str(),
-            "security update" | "update" | "hotfix" | "Update Rollup"
+            "security update" | "update" | "hotfix" | "update rollup"
         ) {
             continue;
         }
@@ -125,14 +202,12 @@ fn scan_uninstall_hive(
             continue;
         }
 
-        // Required: DisplayName
         let display_name: String = app_key.get_value("DisplayName").unwrap_or_default();
         let display_name = display_name.trim().to_string();
         if display_name.is_empty() {
             continue;
         }
 
-        // Required: UninstallString or QuietUninstallString
         let quiet_uninstall: Option<String> = app_key
             .get_value::<String, _>("QuietUninstallString")
             .ok()
@@ -162,7 +237,7 @@ fn scan_uninstall_hive(
             display_name.to_lowercase(),
             display_version.to_lowercase()
         );
-        if !seen.insert(dedup_key) {
+        if !seen.insert(dedup_key.clone()) {
             continue;
         }
 
@@ -180,23 +255,12 @@ fn scan_uninstall_hive(
             .map(PathBuf::from);
 
         let raw_date: String = app_key.get_value("InstallDate").unwrap_or_default();
-        let install_date = normalize_install_date(&raw_date, install_location.as_deref());
-
         let display_icon: Option<String> = app_key
             .get_value::<String, _>("DisplayIcon")
             .ok()
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-
         let estimated_kb: u32 = app_key.get_value("EstimatedSize").unwrap_or(0);
-        let estimated_size_bytes = if estimated_kb > 0 {
-            (estimated_kb as u64) * 1024
-        } else if let Some(loc) = &install_location {
-            bounded_directory_size(loc, 3)
-        } else {
-            0
-        };
-
         let windows_installer_flag: u32 = app_key.get_value("WindowsInstaller").unwrap_or(0);
         let installer_kind = detect_installer_kind(
             &uninstall_string,
@@ -208,7 +272,7 @@ fn scan_uninstall_hive(
         let full_subkey = format!("{subkey_path}\\{sub_name}");
         let id = format!("{:?}::{}", source, sub_name);
 
-        let mut app = InstalledApp {
+        let app = InstalledApp {
             id,
             registry_subkey: full_subkey,
             display_name,
@@ -222,25 +286,31 @@ fn scan_uninstall_hive(
             } else {
                 publisher
             },
-            install_date,
+            install_date: "—".to_string(),
             install_location,
             uninstall_string,
             quiet_uninstall_string: quiet_uninstall,
             display_icon,
-            estimated_size_bytes,
+            estimated_size_bytes: 0,
             source,
             installer_kind,
             icon_image: None,
         };
-        app.icon_image = super::icons::extract_for_app(&app);
-        out.push(app);
+        out.push((
+            dedup_key,
+            RawAppCandidate {
+                app,
+                raw_date,
+                estimated_kb,
+            },
+        ));
     }
 }
 
-fn scan_appx_repository(
+fn collect_appx_repository_raw(
     root: &RegKey,
     subkey_path: &str,
-    out: &mut Vec<InstalledApp>,
+    out: &mut Vec<(String, RawAppCandidate)>,
     seen: &mut HashSet<String>,
 ) {
     let Ok(packages_key) = root.open_subkey_with_flags(subkey_path, KEY_READ) else {
@@ -277,7 +347,7 @@ fn scan_appx_repository(
             display_name.to_lowercase(),
             parsed_version.to_lowercase()
         );
-        if !seen.insert(dedup_key) {
+        if !seen.insert(dedup_key.clone()) {
             continue;
         }
 
@@ -288,36 +358,64 @@ fn scan_appx_repository(
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
 
-        let estimated_size_bytes = root_folder
-            .as_deref()
-            .map(|p| bounded_directory_size(p, 2))
-            .unwrap_or(0);
-
-        let install_date = normalize_install_date("", root_folder.as_deref());
-
         let uninstall_cmd = format!(
             "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Remove-AppxPackage -Package '{}'\"",
             pkg_full_name
         );
 
-        let mut app = InstalledApp {
+        let app = InstalledApp {
             id: format!("AppX::{pkg_full_name}"),
             registry_subkey: format!("{subkey_path}\\{pkg_full_name}"),
             display_name,
             display_version: parsed_version,
             publisher: parsed_publisher,
-            install_date,
+            install_date: "—".to_string(),
             install_location: root_folder,
             uninstall_string: uninstall_cmd.clone(),
             quiet_uninstall_string: Some(uninstall_cmd),
             display_icon: None,
-            estimated_size_bytes,
+            estimated_size_bytes: 0,
             source: AppSource::WindowsStoreAppX,
             installer_kind: InstallerKind::AppX,
             icon_image: None,
         };
-        app.icon_image = super::icons::extract_for_app(&app);
-        out.push(app);
+        out.push((
+            dedup_key,
+            RawAppCandidate {
+                app,
+                raw_date: String::new(),
+                estimated_kb: 0,
+            },
+        ));
+    }
+}
+
+fn scan_uninstall_hive(
+    root: &RegKey,
+    subkey_path: &str,
+    source: AppSource,
+    out: &mut Vec<InstalledApp>,
+    seen: &mut HashSet<String>,
+) {
+    let mut raw = Vec::new();
+    collect_uninstall_hive_raw(root, subkey_path, source, &mut raw, seen);
+    for (_, mut cand) in raw {
+        enrich_installed_app(&mut cand);
+        out.push(cand.app);
+    }
+}
+
+fn scan_appx_repository(
+    root: &RegKey,
+    subkey_path: &str,
+    out: &mut Vec<InstalledApp>,
+    seen: &mut HashSet<String>,
+) {
+    let mut raw = Vec::new();
+    collect_appx_repository_raw(root, subkey_path, &mut raw, seen);
+    for (_, mut cand) in raw {
+        enrich_installed_app(&mut cand);
+        out.push(cand.app);
     }
 }
 
@@ -404,25 +502,33 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 pub fn bounded_directory_size(path: &Path, max_depth: usize) -> u64 {
-    if !path.exists() {
-        return 0;
-    }
-    if path.is_file() {
-        return fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    }
-    let Ok(entries) = fs::read_dir(path) else {
-        return 0;
+    let entries = match fs::read_dir(path) {
+        Ok(e) => e,
+        Err(_) => {
+            return fs::symlink_metadata(path)
+                .ok()
+                .filter(|m| m.is_file())
+                .map(|m| m.len())
+                .unwrap_or(0);
+        }
     };
 
     let mut total = 0u64;
     for entry in entries.flatten() {
-        let p = entry.path();
-        if let Ok(meta) = entry.metadata() {
-            if meta.is_file() {
-                total = total.saturating_add(meta.len());
-            } else if meta.is_dir() && max_depth > 0 {
-                total = total.saturating_add(bounded_directory_size(&p, max_depth - 1));
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            if meta.file_attributes() & 0x400 != 0 {
+                continue;
             }
+        }
+        if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        } else if meta.is_dir() && max_depth > 0 {
+            total = total.saturating_add(bounded_directory_size(&entry.path(), max_depth - 1));
         }
     }
     total
