@@ -180,7 +180,7 @@ fn format_reg_value(val: &RegValue) -> String {
 pub fn default_registry_backup_dir() -> Option<PathBuf> {
     env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
-        .map(|p| p.join("open-cleaner").join("backups"))
+        .map(|p| p.join("nullcleaner").join("backups"))
 }
 
 fn is_elevated() -> bool {
