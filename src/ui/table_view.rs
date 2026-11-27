@@ -40,7 +40,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
         // Outer 1px hairline border around the table
         ui.painter().rect(
             table_rect,
-            CornerRadius::ZERO,
+            CornerRadius::same(8),
             t.bg,
             t.hairline(),
             egui::StrokeKind::Inside,

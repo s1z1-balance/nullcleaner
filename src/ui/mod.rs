@@ -44,6 +44,10 @@ pub fn launch_gui() {
             .with_decorations(false) // Frameless window: custom 48px header acts as title bar
             .with_transparent(false)
             .with_title("nullcleaner"),
+        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+            present_mode: eframe::wgpu::PresentMode::AutoNoVsync,
+            ..Default::default()
+        },
         ..Default::default()
     };
 

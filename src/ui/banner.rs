@@ -28,14 +28,15 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
     let t = Tokens::get(dark_mode);
     let full_w = ui.available_width() - 32.0;
 
+    ui.add_space(12.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(16.0);
 
         let banner_frame = egui::Frame::new()
-            .fill(t.sunken)
+            .fill(if dark_mode { egui::Color32::from_rgb(0x10, 0x10, 0x12) } else { t.sunken })
             .stroke(t.hairline())
-            .corner_radius(CornerRadius::ZERO)
+            .corner_radius(CornerRadius::same(10))
             .inner_margin(egui::Margin::same(16));
 
         banner_frame.show(ui, |ui| {
@@ -43,11 +44,11 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
             ui.horizontal(|ui| {
                 // Metric 1: Reclaimable Storage (Big Display Heading)
                 ui.vertical(|ui| {
-                    widgets::hud(ui, "RECLAIMABLE STORAGE", t.faint);
+                    widgets::hud(ui, "Reclaimable storage", t.muted);
                     ui.add_space(2.0);
                     let big_text = RichText::new(&metrics.reclaimable_formatted)
-                        .font(egui::FontId::new(24.0, theme::display()))
-                        .color(t.ink_strong);
+                        .font(egui::FontId::new(28.0, theme::display()))
+                        .color(t.accent_ink);
                     ui.label(big_text);
                 });
 
@@ -57,7 +58,7 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
 
                 // Metric 2: Scanned Target Objects
                 ui.vertical(|ui| {
-                    widgets::hud(ui, "SCANNED OBJECTS", t.faint);
+                    widgets::hud(ui, "Scanned objects", t.muted);
                     ui.add_space(2.0);
                     let count_str = format_thousands(metrics.scanned_count);
                     let mid_text = RichText::new(count_str)
@@ -72,7 +73,7 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
 
                 // Metric 3: Active Locks / Protected
                 ui.vertical(|ui| {
-                    widgets::hud(ui, "LOCKED / SKIPPED", t.faint);
+                    widgets::hud(ui, "Locked / skipped", t.muted);
                     ui.add_space(2.0);
                     let lock_str = format_thousands(metrics.locked_count);
                     let mid_text = RichText::new(lock_str)
@@ -87,7 +88,7 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
 
                 // Metric 4: Audit Duration
                 ui.vertical(|ui| {
-                    widgets::hud(ui, "AUDIT TIME", t.faint);
+                    widgets::hud(ui, "Audit time", t.muted);
                     ui.add_space(2.0);
                     let time_str = format!("{:.2}s", metrics.duration_secs);
                     let mid_text = RichText::new(time_str)

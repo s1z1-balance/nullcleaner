@@ -111,7 +111,7 @@ impl SystemCleanerApp {
                 egui::Frame::new()
                     .fill(t.bg)
                     .stroke(egui::Stroke::new(1.0_f32, t.line_strong))
-                    .corner_radius(egui::CornerRadius::ZERO)
+                    .corner_radius(egui::CornerRadius::same(10))
                     .show(ui, |ui| {
                         ui.set_width(modal_w);
 
@@ -194,7 +194,7 @@ impl SystemCleanerApp {
                                     egui::Frame::new()
                                         .fill(t.sunken)
                                         .stroke(t.hairline())
-                                        .corner_radius(egui::CornerRadius::ZERO)
+                                        .corner_radius(egui::CornerRadius::same(6))
                                         .inner_margin(egui::Margin::same(14))
                                         .show(ui, |ui| {
                                             ui.set_width(modal_w - 68.0);
@@ -378,7 +378,7 @@ impl SystemCleanerApp {
                 egui::Frame::new()
                     .fill(t.bg)
                     .stroke(egui::Stroke::new(1.0_f32, t.line_strong))
-                    .corner_radius(egui::CornerRadius::ZERO)
+                    .corner_radius(egui::CornerRadius::same(10))
                     .show(ui, |ui| {
                         ui.set_width(modal_w);
 
@@ -487,7 +487,7 @@ impl SystemCleanerApp {
                                 egui::Frame::new()
                                     .fill(t.sunken)
                                     .stroke(t.hairline())
-                                    .corner_radius(egui::CornerRadius::ZERO)
+                                    .corner_radius(egui::CornerRadius::same(6))
                                     .inner_margin(egui::Margin::same(14))
                                     .show(ui, |ui| {
                                         ui.set_width(modal_w - 68.0);

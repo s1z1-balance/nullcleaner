@@ -122,7 +122,7 @@ pub fn nav_link(ui: &mut Ui, text: &str, height: f32, active: bool, dark: bool) 
     if on {
         let span = Rect::from_center_size(rect.center(), galley.size() + vec2(12.0, 6.0));
         ui.painter()
-            .rect_filled(span, CornerRadius::ZERO, t.invert_bg);
+            .rect_filled(span, CornerRadius::same(6), t.invert_bg);
     }
     paint_centred(ui, rect, galley, if on { t.invert_fg } else { t.muted });
     resp
@@ -214,45 +214,14 @@ pub fn theme_toggle_button(ui: &mut Ui, height: f32, dark: bool) -> Response {
     }
     p.vline(rect.left() + 0.5, rect.y_range(), t.hairline());
     let icon_color = if hovered { t.invert_fg } else { t.muted };
-    let c = rect.center();
-
-    if dark {
-        // Draw crisp vector Sun
-        let r_disk = 3.5;
-        p.circle_filled(c, r_disk, icon_color);
-        for i in 0..8 {
-            let angle = (i as f32) * std::f32::consts::PI / 4.0;
-            let dir = vec2(angle.cos(), angle.sin());
-            p.line_segment(
-                [c + dir * 5.2, c + dir * 7.5],
-                Stroke::new(1.3_f32, icon_color),
-            );
-        }
+    let (uri, bytes): (&str, &'static [u8]) = if dark {
+        ("bytes://sun.svg", include_bytes!("../../assets/icons/sun.svg"))
     } else {
-        // Draw crisp vector Moon crescent
-        let r_outer = 6.0;
-        let segs = 12;
-        let mut outer_pts = Vec::with_capacity(segs + 1);
-        for i in 0..=segs {
-            let a =
-                -std::f32::consts::FRAC_PI_2 + (std::f32::consts::PI) * (i as f32 / segs as f32);
-            outer_pts.push(c + vec2(a.cos() * r_outer, a.sin() * r_outer));
-        }
-        for w in outer_pts.windows(2) {
-            p.line_segment([w[0], w[1]], Stroke::new(1.4_f32, icon_color));
-        }
-        let r_inner = 5.2;
-        let inner_c = c + vec2(2.4, 0.0);
-        let mut inner_pts = Vec::with_capacity(segs + 1);
-        for i in 0..=segs {
-            let a =
-                -std::f32::consts::FRAC_PI_2 + (std::f32::consts::PI) * (i as f32 / segs as f32);
-            inner_pts.push(inner_c + vec2(a.cos() * r_inner, a.sin() * r_inner));
-        }
-        for w in inner_pts.windows(2) {
-            p.line_segment([w[0], w[1]], Stroke::new(1.4_f32, icon_color));
-        }
-    }
+        ("bytes://moon.svg", include_bytes!("../../assets/icons/moon.svg"))
+    };
+    egui::Image::from_bytes(uri, bytes)
+        .tint(icon_color)
+        .paint_at(ui, Rect::from_center_size(rect.center(), vec2(18.0, 18.0)));
 
     resp.on_hover_text(if dark {
         "Switch to light mode"
@@ -271,31 +240,12 @@ pub fn refresh_button(ui: &mut Ui, height: f32, dark: bool) -> Response {
     }
     p.vline(rect.left() + 0.5, rect.y_range(), t.hairline());
     let icon_color = if hovered { t.invert_fg } else { t.muted };
-    let c = rect.center();
-
-    let r = 5.5;
-    let segs = 12;
-    let start_angle = 0.4 * std::f32::consts::PI;
-    let end_angle = 2.1 * std::f32::consts::PI;
-    let points: Vec<egui::Pos2> = (0..=segs)
-        .map(|i| {
-            let a = start_angle + (end_angle - start_angle) * (i as f32 / segs as f32);
-            c + vec2(a.cos() * r, a.sin() * r)
-        })
-        .collect();
-    for w in points.windows(2) {
-        p.line_segment([w[0], w[1]], Stroke::new(1.3_f32, icon_color));
-    }
-    if let Some(&last) = points.last() {
-        p.line_segment(
-            [last, last + vec2(-3.0, 0.5)],
-            Stroke::new(1.3_f32, icon_color),
-        );
-        p.line_segment(
-            [last, last + vec2(0.5, -3.0)],
-            Stroke::new(1.3_f32, icon_color),
-        );
-    }
+    egui::Image::from_bytes(
+        "bytes://refresh-cw.svg",
+        include_bytes!("../../assets/icons/refresh-cw.svg").as_slice(),
+    )
+    .tint(icon_color)
+    .paint_at(ui, Rect::from_center_size(rect.center(), vec2(18.0, 18.0)));
 
     resp.on_hover_text("Audit / Refresh targets")
 }
@@ -314,27 +264,25 @@ pub fn filter_cells(
 ) -> bool {
     let t = Tokens::get(dark);
     let mut changed = false;
-    let mut rects = Vec::with_capacity(options.len());
-
     ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.spacing_mut().item_spacing.x = 4.0;
         for opt in options {
             let is_on = *selected == opt.key;
             let count_str = opt.count.to_string();
             let label_g = hud_galley(ui, opt.label, t.ink);
             let count_g = hud_galley(ui, &count_str, t.faint);
-            let w = label_g.size().x + count_g.size().x + 22.0;
+            let w = label_g.size().x + count_g.size().x + 32.0;
 
             let (rect, resp) = ui.allocate_exact_size(vec2(w, theme::CONTROL_H), Sense::click());
             let hovered = resp.hovered();
 
             let (fill, ink, count_ink) = match (is_on, hovered) {
-                (true, _) => (t.invert_bg, t.invert_fg, t.invert_fg),
+                (true, _) => (t.sunken, t.ink_strong, t.accent_ink),
                 (false, true) => (t.sunken, t.ink_strong, t.muted),
                 (false, false) => (Color32::TRANSPARENT, t.muted, t.faint),
             };
 
-            ui.painter().rect_filled(rect, CornerRadius::ZERO, fill);
+            ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
 
             let text_rect = rect.shrink2(vec2(9.0, 0.0));
             paint_left(ui, text_rect, label_g, ink);
@@ -350,23 +298,8 @@ pub fn filter_cells(
                 *selected = opt.key.to_string();
                 changed = true;
             }
-            rects.push(rect);
         }
     });
-
-    if let (Some(first), Some(last)) = (rects.first(), rects.last()) {
-        let p = ui.painter();
-        p.rect_stroke(
-            first.union(*last),
-            CornerRadius::ZERO,
-            t.hairline(),
-            egui::StrokeKind::Inside,
-        );
-        let (top, bottom) = (first.top(), first.bottom());
-        for r in rects.iter().skip(1) {
-            p.vline(r.left(), top..=bottom, t.hairline());
-        }
-    }
 
     changed
 }

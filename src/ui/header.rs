@@ -39,12 +39,6 @@ pub fn render_header(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: &mut bool
                 .color(t.ink_strong);
             ui.label(title_text);
 
-            ui.add_space(14.0);
-            widgets::rule(ui, h, *dark_mode);
-            ui.add_space(14.0);
-
-            widgets::hud(ui, "SYSTEM PRIVACY & CLEANING ENGINE", t.muted);
-
             // Right Action Area
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 // Window controls at extreme right: Close (Far right), Maximize, Minimize
@@ -93,22 +87,17 @@ fn render_view_switch(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: bool) {
     let p = ui.painter();
     p.rect(
         rect,
-        egui::CornerRadius::ZERO,
-        t.bg,
+        egui::CornerRadius::same(6),
+        t.sunken,
         t.hairline(),
         egui::StrokeKind::Inside,
     );
-    p.vline(rect.min.x + seg_w, rect.y_range(), t.hairline());
 
     let is_grid = *view_mode == ViewMode::Grid;
     let is_table = *view_mode == ViewMode::Table;
-
-    if is_grid {
-        p.rect_filled(grid_rect, egui::CornerRadius::ZERO, t.invert_bg);
-    }
-    if is_table {
-        p.rect_filled(table_rect, egui::CornerRadius::ZERO, t.invert_bg);
-    }
+    let position = ui.ctx().animate_bool_with_time(resp.id.with("selection"), is_table, 0.18);
+    let selection = grid_rect.translate(vec2(seg_w * position, 0.0)).shrink(2.0);
+    p.rect_filled(selection, egui::CornerRadius::same(4), t.invert_bg);
 
     let grid_color = if is_grid { t.invert_fg } else { t.muted };
     let table_color = if is_table { t.invert_fg } else { t.muted };

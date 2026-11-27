@@ -1,6 +1,6 @@
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use egui::{CentralPanel, ScrollArea, SidePanel, TopBottomPanel};
 
@@ -43,6 +43,9 @@ pub struct SystemCleanerApp {
     pub(crate) worker_gen: u64,
     pub(crate) is_purging: bool,
     window_size: Option<[f32; 2]>,
+    applied_dark_mode: Option<bool>,
+    theme_transition: Option<Instant>,
+    view_transition: Option<Instant>,
 }
 
 impl Default for SystemCleanerApp {
@@ -69,6 +72,9 @@ impl Default for SystemCleanerApp {
             worker_gen: 0,
             is_purging: false,
             window_size: None,
+            applied_dark_mode: None,
+            theme_transition: None,
+            view_transition: None,
         }
     }
 }
@@ -77,6 +83,7 @@ impl SystemCleanerApp {
     /// Initializes application state, custom typography, and triggers background startup scans.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::setup_custom_fonts(&cc.egui_ctx);
+        egui_extras::install_image_loaders(&cc.egui_ctx);
         let mut app = Self::default();
         app.run_scan();
         app.run_apps_scan();
@@ -115,7 +122,13 @@ impl eframe::App for SystemCleanerApp {
         {
             ctx.request_repaint_after(Duration::from_millis(80));
         }
-        theme::apply_visuals(ctx, self.dark_mode);
+        if self.applied_dark_mode != Some(self.dark_mode) {
+            if self.applied_dark_mode.is_some() {
+                self.theme_transition = Some(Instant::now());
+            }
+            theme::apply_visuals(ctx, self.dark_mode);
+            self.applied_dark_mode = Some(self.dark_mode);
+        }
 
         let t = Tokens::get(self.dark_mode);
         widgets::window_edges(ctx, self.dark_mode);
@@ -128,6 +141,7 @@ impl eframe::App for SystemCleanerApp {
         let mut rule_details_id = None;
 
         // 1. Top 48px Frameless Header & Drag Handle
+        let previous_view = self.view_mode;
         TopBottomPanel::top("header_panel")
             .exact_height(theme::HEADER_H)
             .frame(egui::Frame::new().fill(t.bg))
@@ -142,6 +156,9 @@ impl eframe::App for SystemCleanerApp {
                     }
                 }
             });
+        if self.view_mode != previous_view {
+            self.view_transition = Some(Instant::now());
+        }
 
         // 2. Bottom 34px Status HUD Footer
         TopBottomPanel::bottom("footer_panel")
@@ -155,12 +172,7 @@ impl eframe::App for SystemCleanerApp {
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(16.0);
-                        let sys_info = format!("nullcleaner v{} · WINDOWS X64", env!("CARGO_PKG_VERSION"));
-                        widgets::hud(ui, &sys_info, t.faint);
-                        ui.add_space(16.0);
-                        widgets::rule(ui, theme::FOOTER_H, self.dark_mode);
-                        ui.add_space(16.0);
-                        if widgets::nav_link(ui, "GITHUB ↗", theme::FOOTER_H, false, self.dark_mode)
+                        if widgets::nav_link(ui, "GitHub ↗", theme::FOOTER_H, false, self.dark_mode)
                             .clicked()
                         {
                             let _ = std::process::Command::new("explorer")
@@ -220,7 +232,17 @@ impl eframe::App for SystemCleanerApp {
         // 4. Central Workspace Area
         CentralPanel::default()
             .frame(egui::Frame::new().fill(t.bg))
-            .show(ctx, |ui| match self.active_tab {
+            .show(ctx, |ui| {
+                if let Some(started) = self.view_transition {
+                    let progress = (started.elapsed().as_secs_f32() / 0.18).min(1.0);
+                    ui.multiply_opacity(0.7 + 0.3 * progress);
+                    if progress < 1.0 {
+                        ctx.request_repaint();
+                    } else {
+                        self.view_transition = None;
+                    }
+                }
+                match self.active_tab {
                 AppTab::Cleaner => {
                     let actions: ViewActions = self.render_cleaner_tab(ui);
                     trigger_scan |= actions.trigger_scan;
@@ -289,6 +311,7 @@ impl eframe::App for SystemCleanerApp {
                             );
                         });
                 }
+                }
             });
 
         // 5. Route collected workspace actions
@@ -322,6 +345,23 @@ impl eframe::App for SystemCleanerApp {
 
         // 6. Unified Modal Dialog Layer
         self.render_dialogs(ctx);
+
+        if let Some(started) = self.theme_transition {
+            let progress = (started.elapsed().as_secs_f32() / 0.2).min(1.0);
+            if progress < 1.0 {
+                let alpha = ((1.0 - progress) * 100.0) as u8;
+                let color = if self.dark_mode {
+                    egui::Color32::from_white_alpha(alpha)
+                } else {
+                    egui::Color32::from_black_alpha(alpha)
+                };
+                ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("theme-transition")))
+                    .rect_filled(ctx.screen_rect(), egui::CornerRadius::ZERO, color);
+                ctx.request_repaint();
+            } else {
+                self.theme_transition = None;
+            }
+        }
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

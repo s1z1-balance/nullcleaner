@@ -48,13 +48,13 @@ const fn ink_alpha(rgb: u32, alpha: u8) -> Color32 {
 impl Tokens {
     pub const LIGHT: Self = Self {
         dark: false,
-        bg: hex(0xf2f1ee),
-        sunken: hex(0xe9e8e4),
+        bg: hex(0xf6f7f8),
+        sunken: hex(0xe9edf1),
         ink: hex(0x101014),
         ink_strong: hex(0x000000),
         muted: ink_alpha(0x101014, 158),
         faint: ink_alpha(0x101014, 107),
-        line: ink_alpha(0x101014, 41),
+        line: ink_alpha(0x101014, 30),
         line_strong: ink_alpha(0x101014, 102),
         accent: hex(0x2d81ff),
         accent_ink: hex(0x1659c4),
@@ -67,13 +67,13 @@ impl Tokens {
 
     pub const DARK: Self = Self {
         dark: true,
-        bg: hex(0x121316),
-        sunken: hex(0x060607),
+        bg: hex(0x09090a),
+        sunken: hex(0x18181a),
         ink: hex(0xf2f1ee),
         ink_strong: hex(0xffffff),
         muted: ink_alpha(0xf2f1ee, 153),
         faint: ink_alpha(0xf2f1ee, 97),
-        line: ink_alpha(0xf2f1ee, 38),
+        line: ink_alpha(0xf2f1ee, 30),
         line_strong: ink_alpha(0xf2f1ee, 102),
         accent: hex(0x2d81ff),
         accent_ink: hex(0x74aaff),
@@ -141,7 +141,7 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, t.line_strong);
     v.widgets.hovered.corner_radius = CornerRadius::same(6);
 
-    v.window_corner_radius = CornerRadius::ZERO;
+    v.window_corner_radius = CornerRadius::same(8);
     v.window_stroke = Stroke::new(1.0_f32, t.line_strong);
     v.window_shadow = egui::Shadow::NONE;
     v.popup_shadow = egui::Shadow::NONE;

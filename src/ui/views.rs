@@ -116,7 +116,9 @@ impl SystemCleanerApp {
 
         ScrollArea::vertical()
             .auto_shrink([false; 2])
-            .show(ui, |ui| {
+            .show_viewport(ui, |ui, viewport| {
+                let visible = egui::Rect::from_min_size(ui.min_rect().min + viewport.min.to_vec2(), viewport.size());
+                ui.set_clip_rect(ui.clip_rect().intersect(visible));
                 ui.add_space(12.0);
 
                 let (sec_idx, sec_title) = match self.selected_category.as_str() {
@@ -211,7 +213,9 @@ impl SystemCleanerApp {
 
         ScrollArea::vertical()
             .auto_shrink([false; 2])
-            .show(ui, |ui| {
+            .show_viewport(ui, |ui, viewport| {
+                let visible = egui::Rect::from_min_size(ui.min_rect().min + viewport.min.to_vec2(), viewport.size());
+                ui.set_clip_rect(ui.clip_rect().intersect(visible));
                 ui.add_space(12.0);
 
                 ui.horizontal(|ui| {
