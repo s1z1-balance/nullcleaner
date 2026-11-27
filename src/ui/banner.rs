@@ -29,6 +29,7 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
     let full_w = ui.available_width() - 32.0;
 
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(16.0);
 
         let banner_frame = egui::Frame::new()
@@ -38,7 +39,7 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
             .inner_margin(egui::Margin::same(16));
 
         banner_frame.show(ui, |ui| {
-            ui.set_width(full_w);
+            ui.set_width((full_w - 32.0).max(0.0));
             ui.horizontal(|ui| {
                 // Metric 1: Reclaimable Storage (Big Display Heading)
                 ui.vertical(|ui| {
@@ -50,9 +51,9 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
                     ui.label(big_text);
                 });
 
-                ui.add_space(28.0);
+                ui.add_space(12.0);
                 widgets::rule(ui, 42.0, dark_mode);
-                ui.add_space(28.0);
+                ui.add_space(12.0);
 
                 // Metric 2: Scanned Target Objects
                 ui.vertical(|ui| {
@@ -65,9 +66,9 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
                     ui.label(mid_text);
                 });
 
-                ui.add_space(28.0);
+                ui.add_space(12.0);
                 widgets::rule(ui, 42.0, dark_mode);
-                ui.add_space(28.0);
+                ui.add_space(12.0);
 
                 // Metric 3: Active Locks / Protected
                 ui.vertical(|ui| {
@@ -80,9 +81,9 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
                     ui.label(mid_text);
                 });
 
-                ui.add_space(28.0);
+                ui.add_space(12.0);
                 widgets::rule(ui, 42.0, dark_mode);
-                ui.add_space(28.0);
+                ui.add_space(12.0);
 
                 // Metric 4: Audit Duration
                 ui.vertical(|ui| {
@@ -95,14 +96,13 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
                     ui.label(mid_text);
                 });
 
-                // Right side: Secure Wipe / Zero-Fill sanitization toggle
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add_space(12.0);
-                    let chk_label = RichText::new("BEST-EFFORT ZERO-OVERWRITE")
-                        .font(egui::FontId::new(11.0, theme::mono_bold()))
-                        .color(if *secure_wipe { t.accent_ink } else { t.muted });
-                    ui.checkbox(secure_wipe, chk_label);
-                });
+            });
+            ui.add_space(8.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let chk_label = RichText::new("Best-effort zero-overwrite")
+                    .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
+                    .color(if *secure_wipe { t.accent_ink } else { t.muted });
+                ui.checkbox(secure_wipe, chk_label);
             });
         });
     });

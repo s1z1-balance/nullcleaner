@@ -96,9 +96,9 @@ impl Tokens {
 pub const CONTROL_H: f32 = 34.0;
 pub const HEADER_H: f32 = 48.0;
 pub const FOOTER_H: f32 = 34.0;
-pub const HUD_SIZE: f32 = 11.0;
-pub const HUD_SPACING: f32 = HUD_SIZE * 0.15;
-pub const BUTTON_SPACING: f32 = HUD_SIZE * 0.12;
+pub const HUD_SIZE: f32 = 12.0;
+pub const HUD_SPACING: f32 = 0.0;
+pub const BUTTON_SPACING: f32 = 0.0;
 
 pub fn display() -> FontFamily {
     FontFamily::Name("display".into())
@@ -134,12 +134,12 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     v.widgets.inactive.bg_fill = t.bg;
     v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, t.muted);
     v.widgets.inactive.bg_stroke = t.hairline();
-    v.widgets.inactive.corner_radius = CornerRadius::ZERO;
+    v.widgets.inactive.corner_radius = CornerRadius::same(6);
 
     v.widgets.hovered.bg_fill = t.sunken;
     v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, t.ink_strong);
     v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, t.line_strong);
-    v.widgets.hovered.corner_radius = CornerRadius::ZERO;
+    v.widgets.hovered.corner_radius = CornerRadius::same(6);
 
     v.window_corner_radius = CornerRadius::ZERO;
     v.window_stroke = Stroke::new(1.0_f32, t.line_strong);
@@ -149,7 +149,7 @@ pub fn apply_visuals(ctx: &egui::Context, dark: bool) {
     v.widgets.active.bg_fill = t.invert_bg;
     v.widgets.active.fg_stroke = Stroke::new(1.0_f32, t.invert_fg);
     v.widgets.active.bg_stroke = Stroke::NONE;
-    v.widgets.active.corner_radius = CornerRadius::ZERO;
+    v.widgets.active.corner_radius = CornerRadius::same(6);
 
     ctx.set_visuals(v);
 }

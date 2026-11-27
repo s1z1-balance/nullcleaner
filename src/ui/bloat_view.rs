@@ -324,9 +324,10 @@ fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
             let card_x = grid_rect.min.x + col as f32 * (card_w + 1.0);
             let card_y = grid_rect.min.y + row as f32 * (card_h + 1.0);
             let card_rect = Rect::from_min_size(egui::pos2(card_x, card_y), vec2(card_w, card_h));
-
-            let (_allocated, card_resp) =
-                ui.allocate_exact_size(vec2(card_w, card_h), Sense::hover());
+            if !ui.is_rect_visible(card_rect) {
+                continue;
+            }
+            let card_resp = ui.interact(card_rect, ui.id().with(("bloatcard", idx)), Sense::hover());
             let is_hovered = card_resp.hovered();
 
             let fill = if is_hovered { t.sunken } else { t.bg };
@@ -503,9 +504,10 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
     }
 
     let pad_left = 16.0;
-    let col1_w = (full_w * 0.35).max(300.0);
-    let col2_w = (full_w * 0.26).max(200.0);
-    let col3_w = 140.0;
+    let flexible_w = (full_w - 16.0 - 120.0 - 100.0).max(0.0);
+    let col1_w = flexible_w * 0.55;
+    let col2_w = flexible_w * 0.45;
+    let col3_w = 120.0;
 
     let x1 = pad_left;
     let x2 = x1 + col1_w;
@@ -599,6 +601,9 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
             let row_top = header_rect.bottom() + (idx as f32 * row_h);
             let row_rect =
                 Rect::from_min_size(egui::pos2(table_rect.left(), row_top), vec2(full_w, row_h));
+            if !ui.is_rect_visible(row_rect) {
+                continue;
+            }
             let row_resp = ui.interact(row_rect, ui.id().with(("bloatrow", idx)), Sense::hover());
             let hovered = row_resp.hovered();
 
@@ -828,7 +833,7 @@ pub fn render_bloat_consent_modal(
                                 ui.set_width(modal_w - 24.0);
                                 ui.label(
                                     RichText::new(
-                                        "NOT ELEVATED — restore point creation, app de-provisioning, optional features, and machine-wide policies require administrator privileges. Run Open Cleaner as administrator to enable them.",
+                                        "NOT ELEVATED — restore point creation, app de-provisioning, optional features, and machine-wide policies require administrator privileges. Run nullcleaner as administrator to enable them.",
                                     )
                                     .font(egui::FontId::new(11.5, egui::FontFamily::Proportional))
                                     .color(t.warn),

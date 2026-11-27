@@ -1,4 +1,4 @@
-use egui::{Align, Color32, CornerRadius, Layout, Rect, Sense, StrokeKind, Ui, vec2};
+use egui::{Color32, CornerRadius, Rect, Sense, StrokeKind, Ui, vec2};
 
 use super::theme::{self, Tokens};
 use super::widgets;
@@ -30,14 +30,6 @@ pub fn render_sidebar(
     let t = Tokens::get(dark_mode);
     let sidebar_rect = ui.available_rect_before_wrap();
 
-    // Bottom System Card pinned to the bottom of the sidebar
-    egui::TopBottomPanel::bottom("sidebar_engine_status")
-        .exact_height(94.0)
-        .frame(egui::Frame::new().fill(t.bg))
-        .show_inside(ui, |ui| {
-            render_engine_status_card(ui, dark_mode);
-        });
-
     // Navigation area (fills remaining height, scrolls if the window is short)
     egui::CentralPanel::default()
         .frame(egui::Frame::new().fill(t.bg))
@@ -57,35 +49,35 @@ pub fn render_sidebar(
                 (
                     AppTab::Cleaner,
                     "01",
-                    "CLEANER",
+                    "Cleaner",
                     "Disk & Privacy Caches",
                     counts.cleaner_count.to_string(),
                 ),
                 (
                     AppTab::Registry,
                     "02",
-                    "REGISTRY",
+                    "Registry",
                     "Integrity Verification",
                     counts.registry_count.to_string(),
                 ),
                 (
                     AppTab::Uninstaller,
                     "03",
-                    "UNINSTALLER",
+                    "Uninstaller",
                     "Complete App Removal",
                     format!("{} APPS", counts.uninstaller_count),
                 ),
                 (
                     AppTab::Bloatware,
                     "04",
-                    "BLOATWARE",
+                    "Bloatware",
                     "System Debloat & Policy",
                     format!("{} ITEMS", counts.bloat_count),
                 ),
                 (
                     AppTab::AuditLogs,
                     "05",
-                    "AUDIT LOGS",
+                    "Audit logs",
                     "Forensic Activity",
                     format!("{} LOGS", counts.logs_count),
                 ),
@@ -163,7 +155,7 @@ pub fn render_sidebar(
                                 } else {
                                     t.muted
                                 },
-                                extra_letter_spacing: 1.0,
+                                extra_letter_spacing: 0.0,
                                 ..Default::default()
                             };
                             let label_g =
@@ -213,8 +205,11 @@ pub fn render_sidebar(
                                     ),
                                     badge_g.size() + badge_pad,
                                 );
-                                ui.painter()
-                                    .rect_filled(badge_rect, CornerRadius::ZERO, t.invert_bg);
+                                ui.painter().rect_filled(
+                                    badge_rect,
+                                    CornerRadius::ZERO,
+                                    t.invert_bg,
+                                );
                                 let badge_text_pos =
                                     egui::pos2(badge_rect.left() + 5.0, badge_rect.top() + 2.0);
                                 ui.painter().galley_with_override_text_color(
@@ -227,11 +222,8 @@ pub fn render_sidebar(
                                     content_rect.right() - badge_g.size().x - 4.0,
                                     content_rect.top() + 3.0,
                                 );
-                                ui.painter().galley_with_override_text_color(
-                                    badge_pos,
-                                    badge_g,
-                                    t.faint,
-                                );
+                                ui.painter()
+                                    .galley_with_override_text_color(badge_pos, badge_g, t.faint);
                             }
 
                             // Row 2: Subtitle
@@ -268,40 +260,3 @@ pub fn render_sidebar(
     );
 }
 
-fn render_engine_status_card(ui: &mut Ui, dark_mode: bool) {
-    let t = Tokens::get(dark_mode);
-
-    ui.horizontal(|ui| {
-        ui.add_space(10.0);
-        let card_w = ui.available_width() - 20.0;
-        let card_h = 84.0;
-        let (card_rect, _) = ui.allocate_exact_size(vec2(card_w, card_h), Sense::hover());
-        ui.painter()
-            .rect_filled(card_rect, CornerRadius::ZERO, t.sunken);
-        ui.painter().rect_stroke(
-            card_rect,
-            CornerRadius::ZERO,
-            t.hairline(),
-            StrokeKind::Inside,
-        );
-
-        let c_rect = card_rect.shrink2(vec2(12.0, 10.0));
-        let mut card_ui = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(c_rect)
-                .layout(Layout::top_down(Align::Min)),
-        );
-        card_ui.spacing_mut().item_spacing.y = 7.0;
-
-        widgets::hud(&mut card_ui, "ENGINE STATUS", t.faint);
-
-        card_ui.horizontal(|ui| {
-            let (dot_rect, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-            ui.painter().circle_filled(dot_rect.center(), 3.5, t.good);
-            ui.add_space(4.0);
-            widgets::hud(ui, "PRIVACY ENGINE ACTIVE", t.ink_strong);
-        });
-
-        widgets::hud(&mut card_ui, "DOD 0x00 ZERO-FILL READY", t.muted);
-    });
-}

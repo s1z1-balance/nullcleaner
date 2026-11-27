@@ -1,7 +1,7 @@
 use super::model::{TargetItem, TargetStatus};
 use super::theme::{self, Tokens};
 use super::widgets;
-use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Ui, vec2};
+use egui::{Align, CornerRadius, Layout, Rect, RichText, Sense, Ui, vec2};
 
 #[derive(Default)]
 pub struct GridActions {
@@ -36,9 +36,10 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
             let card_x = grid_rect.min.x + col as f32 * (card_w + 1.0);
             let card_y = grid_rect.min.y + row as f32 * (card_h + 1.0);
             let card_rect = Rect::from_min_size(egui::pos2(card_x, card_y), vec2(card_w, card_h));
-
-            let (_allocated, card_resp) =
-                ui.allocate_exact_size(vec2(card_w, card_h), Sense::hover());
+            if !ui.is_rect_visible(card_rect) {
+                continue;
+            }
+            let card_resp = ui.interact(card_rect, ui.id().with(("targetcard", idx)), Sense::hover());
             let is_hovered = card_resp.hovered();
 
             let fill = if is_hovered { t.sunken } else { t.bg };
@@ -64,16 +65,16 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
                         theme::HUD_SIZE,
                         theme::mono_bold(),
                         theme::HUD_SPACING,
-                        Color32::WHITE,
+                        t.muted,
                     );
                     let tag_r = Rect::from_center_size(
                         egui::pos2(ui.cursor().left() + 16.0, strip_rect.center().y),
                         vec2(32.0, 24.0),
                     );
                     ui.painter()
-                        .rect_filled(tag_r, CornerRadius::ZERO, item.color);
+                        .rect_filled(tag_r, CornerRadius::same(4), t.sunken);
                     ui.painter()
-                        .galley(tag_r.center() - num_g.size() / 2.0, num_g, Color32::WHITE);
+                        .galley(tag_r.center() - num_g.size() / 2.0, num_g, t.muted);
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(14.0);
@@ -101,34 +102,20 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
                     ui.horizontal(|ui| {
                         let icon_r = Rect::from_min_size(ui.cursor().min, vec2(52.0, 52.0));
                         ui.painter()
-                            .rect_filled(icon_r, CornerRadius::ZERO, item.color);
-                        let sym_g = widgets::caps(
-                            ui,
-                            item.number,
-                            16.0,
-                            theme::mono_bold(),
-                            1.0,
-                            Color32::WHITE,
-                        );
-                        ui.painter().galley(
-                            icon_r.center() - sym_g.size() / 2.0,
-                            sym_g,
-                            Color32::WHITE,
-                        );
+                            .rect_filled(icon_r, CornerRadius::same(6), t.sunken);
+                        let sym_g =
+                            widgets::caps(ui, item.number, 16.0, theme::mono_bold(), 1.0, t.muted);
+                        ui.painter()
+                            .galley(icon_r.center() - sym_g.size() / 2.0, sym_g, t.muted);
 
                         ui.add_space(60.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.horizontal(|ui| {
-                                let pre = RichText::new(item.name_prefix)
+                            ui.add(egui::Label::new(
+                                RichText::new(format!("{} {}", item.name_prefix.trim(), item.name_suffix.trim()))
                                     .font(egui::FontId::new(17.0, theme::display()))
-                                    .color(t.ink_strong);
-                                ui.label(pre);
-                                let sfx = RichText::new(item.name_suffix)
-                                    .font(egui::FontId::new(17.0, theme::display()))
-                                    .color(item.color);
-                                ui.label(sfx);
-                            });
+                                    .color(t.ink_strong),
+                            ).truncate());
                             let tag = RichText::new(item.tagline)
                                 .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                                 .color(t.muted);
@@ -144,9 +131,9 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
 
                     // Status Badge
                     let (status_color, status_text) = match item.status {
-                        TargetStatus::Available => (t.accent_ink, "[ AVAILABLE ]"),
-                        TargetStatus::Guarded => (t.warn, "[ GUARDED AUDIT ]"),
-                        TargetStatus::Cleaned => (t.good, "[ CLEANED ]"),
+                        TargetStatus::Available => (t.muted, "Available"),
+                        TargetStatus::Guarded => (t.warn, "Guarded audit"),
+                        TargetStatus::Cleaned => (t.good, "Cleaned"),
                     };
                     widgets::badge(ui, status_text, status_color, dark_mode);
 

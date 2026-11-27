@@ -21,7 +21,7 @@ use crate::updater::{self, UpdateInfo};
 #[allow(unused_imports)]
 pub(crate) use super::conductor::{TargetReport, WorkerResult};
 
-/// Primary presentation shell for OpenCleaner desktop client.
+/// Primary presentation shell for nullcleaner desktop client.
 pub struct SystemCleanerApp {
     pub(crate) dark_mode: bool,
     pub(crate) view_mode: ViewMode,
@@ -42,6 +42,7 @@ pub struct SystemCleanerApp {
     pub(crate) dialog: Option<Dialog>,
     pub(crate) worker_gen: u64,
     pub(crate) is_purging: bool,
+    window_size: Option<[f32; 2]>,
 }
 
 impl Default for SystemCleanerApp {
@@ -67,6 +68,7 @@ impl Default for SystemCleanerApp {
             dialog: None,
             worker_gen: 0,
             is_purging: false,
+            window_size: None,
         }
     }
 }
@@ -93,6 +95,17 @@ impl SystemCleanerApp {
 #[allow(clippy::needless_ifs, clippy::collapsible_match)]
 impl eframe::App for SystemCleanerApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        ctx.input(|input| {
+            let viewport = input.viewport();
+            if !viewport.maximized.unwrap_or(false) && !viewport.minimized.unwrap_or(false) {
+                if let Some(rect) = viewport.inner_rect {
+                    let size = rect.size();
+                    if size.x >= 960.0 && size.y >= 600.0 {
+                        self.window_size = Some([size.x, size.y]);
+                    }
+                }
+            }
+        });
         // Drain and route all telemetry messages from background worker threads
         self.check_worker_messages();
 
@@ -142,7 +155,7 @@ impl eframe::App for SystemCleanerApp {
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         ui.add_space(16.0);
-                        let sys_info = format!("OPEN-CLEANER v{} · WINDOWS X64", env!("CARGO_PKG_VERSION"));
+                        let sys_info = format!("nullcleaner v{} · WINDOWS X64", env!("CARGO_PKG_VERSION"));
                         widgets::hud(ui, &sys_info, t.faint);
                         ui.add_space(16.0);
                         widgets::rule(ui, theme::FOOTER_H, self.dark_mode);
@@ -151,7 +164,7 @@ impl eframe::App for SystemCleanerApp {
                             .clicked()
                         {
                             let _ = std::process::Command::new("explorer")
-                                .arg("https://github.com/shafo3i/open-cleaner")
+                                .arg("https://github.com/s1z1-balance/nullcleaner")
                                 .spawn();
                         }
                     });
@@ -309,5 +322,17 @@ impl eframe::App for SystemCleanerApp {
 
         // 6. Unified Modal Dialog Layer
         self.render_dialogs(ctx);
+    }
+
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        if let (Some(size), Some(path)) = (self.window_size, super::window_size_path()) {
+            if let Some(parent) = path.parent() {
+                if std::fs::create_dir_all(parent).is_ok() {
+                    if let Ok(data) = serde_json::to_vec(&size) {
+                        let _ = std::fs::write(path, data);
+                    }
+                }
+            }
+        }
     }
 }

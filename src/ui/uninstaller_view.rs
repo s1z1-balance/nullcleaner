@@ -561,10 +561,11 @@ fn render_apps_table(
     }
 
     let pad_left = 16.0;
-    let col1_w = (full_w * 0.36).max(260.0);
-    let col2_w = (full_w * 0.24).max(170.0);
-    let col3_w = 135.0;
-    let col4_w = 100.0;
+    let flexible_w = (full_w - 16.0 - 105.0 - 90.0 - 152.0).max(0.0);
+    let col1_w = flexible_w * 0.58;
+    let col2_w = flexible_w * 0.42;
+    let col3_w = 105.0;
+    let col4_w = 90.0;
 
     let x1 = pad_left;
     let x2 = x1 + col1_w;
@@ -637,6 +638,9 @@ fn render_apps_table(
             let row_top = header_rect.bottom() + (idx as f32 * row_h);
             let row_rect =
                 Rect::from_min_size(egui::pos2(table_rect.left(), row_top), vec2(full_w, row_h));
+            if !ui.is_rect_visible(row_rect) {
+                continue;
+            }
             let row_resp = ui.interact(row_rect, ui.id().with(("approw", &app.id)), Sense::hover());
             let is_this_uninstalling = active_app_id == Some(app.id.as_str());
 
@@ -819,6 +823,10 @@ fn render_apps_grid(
             let card_x = grid_rect.min.x + col as f32 * (card_w + 1.0);
             let card_y = grid_rect.min.y + row as f32 * (card_h + 1.0);
             let card_rect = Rect::from_min_size(egui::pos2(card_x, card_y), vec2(card_w, card_h));
+
+            if !ui.is_rect_visible(card_rect) {
+                continue;
+            }
 
             let card_resp = ui.interact(
                 card_rect,

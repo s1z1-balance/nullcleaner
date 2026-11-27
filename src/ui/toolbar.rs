@@ -1,6 +1,6 @@
 use super::theme::Tokens;
 use super::widgets::{self, ButtonKind, FilterOption};
-use egui::{Align, Layout, Ui, vec2};
+use egui::{Align, Layout, Ui};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ToolbarAction {
@@ -17,20 +17,19 @@ pub fn render_toolbar(
     dark_mode: bool,
 ) -> ToolbarAction {
     let t = Tokens::get(dark_mode);
-    let bar_rect = ui.available_rect_before_wrap();
-    let y_bottom = bar_rect.min.y + 46.0;
     let mut action = ToolbarAction::None;
-
-    ui.allocate_ui_with_layout(
-        vec2(ui.available_width(), 46.0),
-        Layout::left_to_right(Align::Center),
-        |ui| {
+    ui.vertical(|ui| {
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
             ui.add_space(16.0);
-
-            // Filter cells
-            widgets::filter_cells(ui, selected_category, options, dark_mode);
-
-            // Right-aligned search & action buttons
+            egui::ScrollArea::horizontal().id_salt("toolbar_filters").show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    widgets::filter_cells(ui, selected_category, options, dark_mode);
+                });
+            });
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(16.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.add_space(16.0);
 
@@ -55,11 +54,9 @@ pub fn render_toolbar(
                     .margin(egui::Margin::symmetric(10, 8));
                 ui.add(text_edit);
             });
-        },
-    );
-
-    // Hairline divider below toolbar
-    ui.painter()
-        .hline(bar_rect.x_range(), y_bottom - 0.5, t.hairline());
+        });
+        ui.add_space(8.0);
+    });
+    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), t.hairline());
     action
 }

@@ -18,7 +18,18 @@ pub fn caps(
     };
     ui.painter()
         .layout_job(egui::text::LayoutJob::single_section(
-            text.to_uppercase(),
+            if text
+                .chars()
+                .any(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+            {
+                text.to_owned()
+            } else {
+                let mut chars = text.chars();
+                chars
+                    .next()
+                    .map(|c| c.to_string() + &chars.as_str().to_lowercase())
+                    .unwrap_or_default()
+            },
             format,
         ))
 }
@@ -28,7 +39,7 @@ pub fn hud_galley(ui: &Ui, text: &str, color: Color32) -> Arc<Galley> {
         ui,
         text,
         theme::HUD_SIZE,
-        theme::mono(),
+        egui::FontFamily::Proportional,
         theme::HUD_SPACING,
         color,
     )
@@ -82,11 +93,11 @@ pub fn tag(ui: &mut Ui, text: &str, fill: Color32, ink: Color32) -> Response {
 
 pub fn badge(ui: &mut Ui, text: &str, color: Color32, dark: bool) -> Response {
     let t = Tokens::get(dark);
-    let galley = caps(ui, text, 10.0, theme::mono(), 1.0, color);
+    let galley = caps(ui, text, 12.0, egui::FontFamily::Proportional, 0.0, color);
     let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 16.0, 22.0), Sense::hover());
     ui.painter().rect(
         rect,
-        CornerRadius::ZERO,
+        CornerRadius::same(4),
         t.sunken,
         t.hairline(),
         egui::StrokeKind::Inside,
@@ -149,14 +160,14 @@ pub fn button(ui: &mut Ui, text: &str, kind: ButtonKind, width: f32, dark: bool)
                 Stroke::NONE,
                 t.invert_fg,
             ),
-            ButtonKind::Secondary if hovered => (t.invert_bg, Stroke::NONE, t.invert_fg),
+            ButtonKind::Secondary if hovered => (t.sunken, t.hairline(), t.ink_strong),
             ButtonKind::Secondary => (t.bg, Stroke::new(1.0_f32, t.line_strong), t.ink),
         }
     };
 
     ui.painter().rect(
         rect,
-        CornerRadius::ZERO,
+        CornerRadius::same(6),
         fill,
         stroke,
         egui::StrokeKind::Inside,
@@ -171,14 +182,14 @@ pub fn icon_button(ui: &mut Ui, dark: bool) -> Response {
         ui.allocate_exact_size(vec2(theme::CONTROL_H, theme::CONTROL_H), Sense::click());
     let hovered = resp.hovered();
     let (fill, stroke, dot_color) = if hovered {
-        (t.invert_bg, Stroke::NONE, t.invert_fg)
+        (t.sunken, t.hairline(), t.ink_strong)
     } else {
         (t.bg, Stroke::new(1.0_f32, t.line_strong), t.muted)
     };
     let p = ui.painter();
     p.rect(
         rect,
-        CornerRadius::ZERO,
+        CornerRadius::same(6),
         fill,
         stroke,
         egui::StrokeKind::Inside,

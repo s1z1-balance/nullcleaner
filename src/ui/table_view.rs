@@ -2,7 +2,7 @@ use super::grid_view::GridActions;
 use super::model::{TargetItem, TargetStatus};
 use super::theme::{self, Tokens};
 use super::widgets;
-use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Ui, vec2};
+use egui::{Align, CornerRadius, Layout, Rect, RichText, Sense, Ui, vec2};
 
 pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) -> GridActions {
     let t = Tokens::get(dark_mode);
@@ -15,9 +15,10 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
 
     // Column offsets (shared identically between header and rows)
     let pad_left = 16.0;
-    let col1_w = (full_w * 0.35).max(300.0);
-    let col2_w = (full_w * 0.26).max(200.0);
-    let col3_w = 140.0;
+    let flexible_w = (full_w - 16.0 - 120.0 - 96.0 - 156.0).max(0.0);
+    let col1_w = flexible_w * 0.56;
+    let col2_w = flexible_w * 0.44;
+    let col3_w = 120.0;
     let _col4_w = 110.0;
 
     let x1 = pad_left;
@@ -30,6 +31,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
     let total_h = header_h + (items.len() as f32 * row_h);
 
     ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
         ui.add_space(16.0);
 
         // Allocate the entire table bounds
@@ -149,6 +151,9 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
             let row_top = header_rect.bottom() + (idx as f32 * row_h);
             let row_rect =
                 Rect::from_min_size(egui::pos2(table_rect.left(), row_top), vec2(full_w, row_h));
+            if !ui.is_rect_visible(row_rect) {
+                continue;
+            }
             let row_resp = ui.interact(row_rect, ui.id().with(("trow", idx)), Sense::hover());
             let hovered = row_resp.hovered();
 
@@ -174,41 +179,34 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
             let num_rect =
                 Rect::from_center_size(egui::pos2(table_rect.left() + 54.0, ry), vec2(24.0, 24.0));
             ui.painter()
-                .rect_filled(num_rect, CornerRadius::ZERO, item.color);
+                .rect_filled(num_rect, CornerRadius::same(4), t.sunken);
             let num_galley = widgets::caps(
                 ui,
                 item.number,
                 theme::HUD_SIZE,
                 theme::mono_bold(),
                 theme::HUD_SPACING,
-                Color32::WHITE,
+                t.muted,
             );
             ui.painter().galley(
                 num_rect.center() - num_galley.size() / 2.0,
                 num_galley,
-                Color32::WHITE,
+                t.muted,
             );
 
             let name_x = table_rect.left() + 76.0;
-            let name_w = (col1_w - 76.0 - 12.0).max(100.0);
+            let name_w = (x2 - 76.0 - 12.0).max(0.0);
             let name_rect = Rect::from_min_size(egui::pos2(name_x, ry - 18.0), vec2(name_w, 36.0));
             let mut name_ui = ui.new_child(
                 egui::UiBuilder::new()
                     .max_rect(name_rect)
                     .layout(Layout::top_down(Align::Min)),
             );
-            name_ui.horizontal(|ui| {
-                ui.label(
-                    RichText::new(item.name_prefix)
-                        .font(egui::FontId::new(15.0, theme::display()))
-                        .color(t.ink_strong),
-                );
-                ui.label(
-                    RichText::new(item.name_suffix)
-                        .font(egui::FontId::new(15.0, theme::display()))
-                        .color(item.color),
-                );
-            });
+            name_ui.add(egui::Label::new(
+                RichText::new(format!("{} {}", item.name_prefix.trim(), item.name_suffix.trim()))
+                    .font(egui::FontId::new(15.0, theme::display()))
+                    .color(t.ink_strong),
+            ).truncate());
             name_ui.add(
                 egui::Label::new(
                     RichText::new(item.tagline)
@@ -231,7 +229,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
             scope_ui.add(
                 egui::Label::new(
                     RichText::new(item.scope)
-                        .font(egui::FontId::new(11.0, theme::mono()))
+                        .font(egui::FontId::new(12.0, theme::mono()))
                         .color(t.muted),
                 )
                 .truncate(),
@@ -248,15 +246,15 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
                     .layout(Layout::left_to_right(Align::Center)),
             );
             let (status_color, status_text) = match item.status {
-                TargetStatus::Available => (t.accent_ink, "[ AVAILABLE ]"),
-                TargetStatus::Guarded => (t.warn, "[ GUARDED AUDIT ]"),
-                TargetStatus::Cleaned => (t.good, "[ CLEANED ]"),
+                TargetStatus::Available => (t.muted, "Available"),
+                TargetStatus::Guarded => (t.warn, "Guarded audit"),
+                TargetStatus::Cleaned => (t.good, "Cleaned"),
             };
             widgets::badge(&mut stat_ui, status_text, status_color, dark_mode);
 
             // Col 4: Space Reclaimable
             let space_galley =
-                widgets::caps(ui, &item.size, 13.0, theme::mono_bold(), 1.0, t.ink_strong);
+                widgets::caps(ui, &item.size, 13.0, theme::mono_bold(), 0.0, t.ink_strong);
             ui.painter().galley(
                 egui::pos2(table_rect.left() + x4, ry - space_galley.size().y / 2.0),
                 space_galley,
