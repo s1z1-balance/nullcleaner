@@ -50,6 +50,7 @@ pub struct UninstallerUiState {
     pub show_completion_modal: bool,
     pub last_report: Option<UninstallReport>,
     pub icon_cache: std::collections::HashMap<String, Option<egui::TextureHandle>>,
+    pub icons_loaded: bool,
 }
 
 impl Default for UninstallerUiState {
@@ -69,6 +70,19 @@ impl Default for UninstallerUiState {
             show_completion_modal: false,
             last_report: None,
             icon_cache: std::collections::HashMap::new(),
+            icons_loaded: false,
+        }
+    }
+}
+
+/// Drops CPU-side `ColorImage` buffers once their GPU `TextureHandle` has been uploaded into `icon_cache`.
+pub fn release_uploaded_icon_buffers(state: &mut UninstallerUiState) {
+    if state.icon_cache.is_empty() {
+        return;
+    }
+    for app in &mut state.apps {
+        if app.icon_image.is_some() && state.icon_cache.contains_key(&app.id) {
+            app.icon_image = None;
         }
     }
 }

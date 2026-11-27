@@ -210,8 +210,16 @@ impl eframe::App for SystemCleanerApp {
                 let prev_tab = self.active_tab;
                 sidebar::render_sidebar(ui, &mut self.active_tab, &sidebar_counts, self.dark_mode);
 
-                // Auto-sync category when switching between cleaner and registry
+                // Auto-sync category and manage Uninstaller icon memory on tab switch
                 if self.active_tab != prev_tab {
+                    if prev_tab == AppTab::Uninstaller {
+                        self.uninstaller_state.icon_cache.clear();
+                        self.uninstaller_state.icon_cache.shrink_to_fit();
+                        self.uninstaller_state.icons_loaded = false;
+                        for app in &mut self.uninstaller_state.apps {
+                            app.icon_image = None;
+                        }
+                    }
                     match self.active_tab {
                         AppTab::Registry => self.selected_category = "registry".to_string(),
                         AppTab::Cleaner => {
@@ -222,6 +230,8 @@ impl eframe::App for SystemCleanerApp {
                         AppTab::Uninstaller => {
                             if self.uninstaller_state.apps.is_empty() {
                                 trigger_apps_scan = true;
+                            } else if !self.uninstaller_state.icons_loaded {
+                                self.run_apps_icon_load();
                             }
                         }
                         _ => {}
@@ -266,12 +276,14 @@ impl eframe::App for SystemCleanerApp {
                     }
                 }
                 AppTab::Uninstaller => {
-                    match uninstaller_view::render_uninstaller_view(
+                    let view_action = uninstaller_view::render_uninstaller_view(
                         ui,
                         &mut self.uninstaller_state,
                         self.view_mode,
                         self.dark_mode,
-                    ) {
+                    );
+                    uninstaller_view::release_uploaded_icon_buffers(&mut self.uninstaller_state);
+                    match view_action {
                         UninstallerViewAction::RescanApps => {
                             trigger_apps_scan = true;
                         }
@@ -364,7 +376,7 @@ impl eframe::App for SystemCleanerApp {
         }
     }
 
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+    fn on_exit(&mut self) {
         if let (Some(size), Some(path)) = (self.window_size, super::window_size_path()) {
             if let Some(parent) = path.parent() {
                 if std::fs::create_dir_all(parent).is_ok() {

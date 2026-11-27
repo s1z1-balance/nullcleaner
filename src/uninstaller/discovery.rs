@@ -15,11 +15,14 @@ const APPX_PACKAGES_REL: &str = "Software\\Classes\\Local Settings\\Software\\Mi
 
 /// Enumerates all user-facing installed applications on the host system
 /// across 64-bit HKLM, 32-bit WOW6432Node HKLM, Current User HKCU, and UWP/MSIX AppX repositories.
-///
-/// Uses a two-stage parallel pipeline:
-/// 1. Parallel registry enumeration across the 4 catalogs.
-/// 2. Parallel disk size estimation, timestamp fallback, and icon extraction.
 pub fn scan_installed_apps() -> Vec<InstalledApp> {
+    let mut apps = scan_installed_apps_no_icons();
+    extract_icons_for_apps(&mut apps);
+    apps
+}
+
+/// Enumerates installed applications (sizes & dates included) WITHOUT loading icon bitmaps into RAM.
+pub fn scan_installed_apps_no_icons() -> Vec<InstalledApp> {
     let mut hklm64_apps = Vec::new();
     let mut hklm32_apps = Vec::new();
     let mut hkcu_apps = Vec::new();
@@ -82,7 +85,7 @@ pub fn scan_installed_apps() -> Vec<InstalledApp> {
         }
     }
 
-    // Parallel enrichment of filesystem sizes, install dates, and icon extraction
+    // Parallel enrichment of filesystem sizes and install dates (without icon extraction)
     if candidates.len() > 1 {
         let worker_count = candidates.len().min(8);
         let chunk_size = candidates.len().div_ceil(worker_count);
@@ -90,13 +93,13 @@ pub fn scan_installed_apps() -> Vec<InstalledApp> {
             for chunk in candidates.chunks_mut(chunk_size) {
                 s.spawn(|| {
                     for item in chunk {
-                        enrich_installed_app(item);
+                        enrich_installed_app_metadata(item);
                     }
                 });
             }
         });
     } else if let Some(item) = candidates.first_mut() {
-        enrich_installed_app(item);
+        enrich_installed_app_metadata(item);
     }
 
     let mut apps: Vec<InstalledApp> = candidates.into_iter().map(|c| c.app).collect();
@@ -106,6 +109,29 @@ pub fn scan_installed_apps() -> Vec<InstalledApp> {
             .cmp(&b.display_name.to_lowercase())
     });
     apps
+}
+
+/// Extracts icon bitmaps in parallel for apps that do not already have an icon loaded.
+pub fn extract_icons_for_apps(apps: &mut [InstalledApp]) {
+    if apps.len() > 1 {
+        let worker_count = apps.len().min(8);
+        let chunk_size = apps.len().div_ceil(worker_count);
+        std::thread::scope(|s| {
+            for chunk in apps.chunks_mut(chunk_size) {
+                s.spawn(|| {
+                    for app in chunk {
+                        if app.icon_image.is_none() {
+                            app.icon_image = super::icons::extract_for_app(app);
+                        }
+                    }
+                });
+            }
+        });
+    } else if let Some(app) = apps.first_mut()
+        && app.icon_image.is_none()
+    {
+        app.icon_image = super::icons::extract_for_app(app);
+    }
 }
 
 /// Sandboxed application discovery scoped under `HKCU\<prefix>\...` for deterministic testing.
@@ -149,7 +175,7 @@ struct RawAppCandidate {
     estimated_kb: u32,
 }
 
-fn enrich_installed_app(cand: &mut RawAppCandidate) {
+fn enrich_installed_app_metadata(cand: &mut RawAppCandidate) {
     let app = &mut cand.app;
     app.install_date = normalize_install_date(&cand.raw_date, app.install_location.as_deref());
     app.estimated_size_bytes = if cand.estimated_kb > 0 {
@@ -164,7 +190,6 @@ fn enrich_installed_app(cand: &mut RawAppCandidate) {
     } else {
         0
     };
-    app.icon_image = super::icons::extract_for_app(app);
 }
 
 fn collect_uninstall_hive_raw(
@@ -400,7 +425,8 @@ fn scan_uninstall_hive(
     let mut raw = Vec::new();
     collect_uninstall_hive_raw(root, subkey_path, source, &mut raw, seen);
     for (_, mut cand) in raw {
-        enrich_installed_app(&mut cand);
+        enrich_installed_app_metadata(&mut cand);
+        cand.app.icon_image = super::icons::extract_for_app(&cand.app);
         out.push(cand.app);
     }
 }
@@ -414,7 +440,8 @@ fn scan_appx_repository(
     let mut raw = Vec::new();
     collect_appx_repository_raw(root, subkey_path, &mut raw, seen);
     for (_, mut cand) in raw {
-        enrich_installed_app(&mut cand);
+        enrich_installed_app_metadata(&mut cand);
+        cand.app.icon_image = super::icons::extract_for_app(&cand.app);
         out.push(cand.app);
     }
 }

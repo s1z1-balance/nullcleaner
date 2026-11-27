@@ -369,6 +369,7 @@ fn main() {
     }
 
     set_global_clean_options(clean_opts);
+    core::set_global_skip_details(!verbose);
 
     if list_startup {
         let items = startup::list_startup_items("");

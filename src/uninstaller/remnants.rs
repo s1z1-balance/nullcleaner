@@ -452,19 +452,47 @@ fn collect_service_and_task_remnants(
         && let Ok(windir) = env::var("WINDIR")
     {
         let tasks_dir = PathBuf::from(windir).join(r"System32\Tasks");
-        scan_task_dir_for_install(&tasks_dir, &dir_lower, 2, out);
+        let mut scratch = Vec::new();
+        scan_task_dir_for_install(&tasks_dir, &dir_lower, 2, &mut scratch, out);
     }
+}
+
+fn contains_ascii_case_insensitive_utf8(haystack: &[u8], needle_lower: &[u8]) -> bool {
+    if needle_lower.is_empty() || haystack.len() < needle_lower.len() {
+        return false;
+    }
+    haystack
+        .windows(needle_lower.len())
+        .any(|w| w.iter().zip(needle_lower).all(|(a, b)| a.to_ascii_lowercase() == *b))
+}
+
+fn contains_ascii_case_insensitive_utf16le(haystack: &[u8], needle_lower: &[u8]) -> bool {
+    let byte_len = needle_lower.len() * 2;
+    if needle_lower.is_empty() || haystack.len() < byte_len {
+        return false;
+    }
+    haystack.windows(byte_len).any(|w| {
+        w.as_chunks::<2>()
+            .0
+            .iter()
+            .zip(needle_lower)
+            .all(|(pair, b)| pair[1] == 0 && pair[0].to_ascii_lowercase() == *b)
+    })
 }
 
 fn scan_task_dir_for_install(
     dir: &Path,
     install_dir_lower: &str,
     depth: usize,
+    scratch: &mut Vec<u8>,
     out: &mut Vec<AppRemnant>,
 ) {
+    use std::io::Read;
+
     let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
+    let needle = install_dir_lower.as_bytes();
     for entry in entries.flatten() {
         let Ok(meta) = entry.metadata() else {
             continue;
@@ -472,27 +500,21 @@ fn scan_task_dir_for_install(
         let path = entry.path();
         if meta.is_dir() {
             if depth > 0 {
-                scan_task_dir_for_install(&path, install_dir_lower, depth - 1, out);
+                scan_task_dir_for_install(&path, install_dir_lower, depth - 1, scratch, out);
             }
-        } else if meta.is_file()
-            && meta.len() <= 256 * 1024
-            && let Ok(bytes) = fs::read(&path)
-        {
-            // Windows Task XMLs are typically UTF-16LE or UTF-8
-            let matches = if bytes.starts_with(&[0xFF, 0xFE]) || bytes.get(1) == Some(&0) {
-                let u16s: Vec<u16> = bytes
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|c| u16::from_le_bytes(*c))
-                    .collect();
-                String::from_utf16_lossy(&u16s)
-                    .to_ascii_lowercase()
-                    .contains(install_dir_lower)
+        } else if meta.is_file() && meta.len() <= 256 * 1024 {
+            scratch.clear();
+            let Ok(mut file) = fs::File::open(&path) else {
+                continue;
+            };
+            if file.read_to_end(scratch).is_err() {
+                continue;
+            }
+            let is_utf16le = scratch.starts_with(&[0xFF, 0xFE]) || scratch.get(1) == Some(&0);
+            let matches = if is_utf16le {
+                contains_ascii_case_insensitive_utf16le(scratch, needle)
             } else {
-                String::from_utf8_lossy(&bytes)
-                    .to_ascii_lowercase()
-                    .contains(install_dir_lower)
+                contains_ascii_case_insensitive_utf8(scratch, needle)
             };
             if matches {
                 out.push(AppRemnant {

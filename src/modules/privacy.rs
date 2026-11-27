@@ -1,5 +1,7 @@
 use std::env;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::CleanerModule;
@@ -319,29 +321,53 @@ impl CleanerModule for PrivacyCleaner {
         let mut report = ModuleReport::new(self.name());
         let start_time = Instant::now();
 
-        let tasks = [
-            "Recent Documents & Taskbar Jump Lists",
-            "Notification & Action Center Cache",
-            "Windows Activity History Timeline DB",
-            "Remote Desktop (RDP) Bitmap Cache",
-            "Explorer History & WebCache Logs",
+        let targets = [
+            ("priv_recent_docs", "Recent Documents & Taskbar Jump Lists"),
+            ("priv_notifications", "Notification & Action Center Cache"),
+            (
+                "priv_activity_history",
+                "Windows Activity History Timeline DB",
+            ),
+            ("priv_rdp_cache", "Remote Desktop (RDP) Bitmap Cache"),
+            ("priv_explorer_history", "Explorer History & WebCache Logs"),
         ];
-        let total = tasks.len();
+        let total = targets.len();
+        let next_idx = AtomicUsize::new(0);
+        let done_count = AtomicUsize::new(0);
+        let skip_details = report.skip_details;
+        let mod_name = self.name();
+        let locals = Mutex::new(Vec::with_capacity(total));
 
-        render_progress(tasks[0], 1, total);
-        self.clean_recent_docs(mode, &mut report);
+        std::thread::scope(|s| {
+            for _ in 0..total {
+                s.spawn(|| {
+                    let mut local = if skip_details {
+                        ModuleReport::summary_only(mod_name)
+                    } else {
+                        ModuleReport::new(mod_name)
+                    };
+                    loop {
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        if idx >= total {
+                            break;
+                        }
+                        let (tid, label) = targets[idx];
+                        self.clean_target(tid, mode, &mut local);
+                        let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                        render_progress(label, done, total);
+                    }
+                    if let Ok(mut guard) = locals.lock() {
+                        guard.push(local);
+                    }
+                });
+            }
+        });
 
-        render_progress(tasks[1], 2, total);
-        self.clean_notifications(mode, &mut report);
-
-        render_progress(tasks[2], 3, total);
-        self.clean_activity_history(mode, &mut report);
-
-        render_progress(tasks[3], 4, total);
-        self.clean_rdp_cache(mode, &mut report);
-
-        render_progress(tasks[4], 5, total);
-        self.clean_explorer_history(mode, &mut report);
+        if let Ok(results) = locals.into_inner() {
+            for local in results {
+                report.merge(local);
+            }
+        }
 
         report.duration_ms = start_time.elapsed().as_millis();
         report

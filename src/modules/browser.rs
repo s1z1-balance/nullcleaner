@@ -1,14 +1,36 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::CleanerModule;
-use crate::core::cleaner::{CleanResult, clean_directory_contents, secure_delete_file};
+use crate::core::cleaner::{
+    CleanResult, clean_directory_contents, clean_directory_contents_parallel, secure_delete_file,
+};
 use crate::core::ui::render_progress;
 use crate::core::{CleanMode, ModuleReport};
 
 pub struct BrowserPrivacyEraser;
+
+fn is_plain_dir_entry(entry: &fs::DirEntry) -> bool {
+    let Ok(meta) = entry.metadata() else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return false;
+        }
+    }
+    #[cfg(not(windows))]
+    if meta.file_type().is_symlink() {
+        return false;
+    }
+    meta.file_type().is_dir()
+}
 
 impl BrowserPrivacyEraser {
     pub fn new() -> Self {
@@ -19,39 +41,81 @@ impl BrowserPrivacyEraser {
         env::var_os(var_name).map(PathBuf::from)
     }
 
+    fn is_chromium_profile_name(name: &str) -> bool {
+        name == "Default"
+            || name == "Guest Profile"
+            || name == "System Profile"
+            || name.starts_with("Profile ")
+    }
+
     fn chromium_profiles(profile_root: &Path) -> Vec<PathBuf> {
-        if !profile_root.exists() {
+        let Ok(entries) = fs::read_dir(profile_root) else {
             return Vec::new();
-        }
-        let mut profiles = match fs::read_dir(profile_root) {
-            Ok(entries) => entries
-                .filter_map(|e| e.ok())
-                .map(|e| e.path())
-                .filter(|p| {
-                    p.is_dir()
-                        && p.file_name()
-                            .and_then(|n| n.to_str())
-                            .map(|name| {
-                                name == "Default"
-                                    || name == "Guest Profile"
-                                    || name == "System Profile"
-                                    || name.starts_with("Profile ")
-                            })
-                            .unwrap_or(false)
-                })
-                .collect::<Vec<_>>(),
-            Err(_) => vec![profile_root.join("Default")],
         };
 
+        let mut profiles = Vec::new();
+        let mut has_flat_markers = false;
+
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            if Self::is_chromium_profile_name(name) && is_plain_dir_entry(&entry) {
+                profiles.push(entry.path());
+            } else if name == "Cache" || name == "Network" || name == "History" {
+                has_flat_markers = true;
+            }
+        }
+
         // Support flat profile roots (e.g., older Opera / Opera GX layouts)
-        if profiles.is_empty()
-            && (profile_root.join("Cache").exists()
-                || profile_root.join("Network").exists()
-                || profile_root.join("History").exists())
-        {
+        if profiles.is_empty() && has_flat_markers {
             profiles.push(profile_root.to_path_buf());
         }
         profiles
+    }
+
+    fn collect_chromium_profile_cache_dirs(
+        profile: &Path,
+        desc_prefix: &str,
+        out: &mut Vec<(PathBuf, String)>,
+    ) {
+        let Ok(entries) = fs::read_dir(profile) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if !is_plain_dir_entry(&entry) {
+                continue;
+            }
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            if matches!(
+                name,
+                "Cache"
+                    | "System Cache"
+                    | "Code Cache"
+                    | "GPUCache"
+                    | "DawnGraphiteCache"
+                    | "DawnWebGPUCache"
+                    | "Media Cache"
+                    | "GrShaderCache"
+                    | "ShaderCache"
+            ) {
+                out.push((entry.path(), format!("{desc_prefix} - {name}")));
+            } else if name == "Service Worker" {
+                let sw = entry.path();
+                out.push((
+                    sw.join("CacheStorage"),
+                    format!("{desc_prefix} - Service Worker\\CacheStorage"),
+                ));
+                out.push((
+                    sw.join("ScriptCache"),
+                    format!("{desc_prefix} - Service Worker\\ScriptCache"),
+                ));
+            }
+        }
     }
 
     pub fn clean_chromium_caches(
@@ -61,63 +125,99 @@ impl BrowserPrivacyEraser {
         mode: CleanMode,
         report: &mut ModuleReport,
     ) {
-        if !profile_root.exists() {
+        let Ok(entries) = fs::read_dir(profile_root) else {
             return;
-        }
+        };
 
-        // Root-level shared shader caches inside User Data / Opera Stable
-        for root_cache in [
-            "GrShaderCache",
-            "ShaderCache",
-            "GraphiteDawnCache",
-            "DawnGraphiteCache",
-            "DawnWebGPUCache",
-        ] {
-            let target = profile_root.join(root_cache);
-            if target.exists() {
-                clean_directory_contents(
-                    &target,
-                    true,
-                    true,
-                    &|_| true,
-                    mode,
-                    report,
-                    &format!("{browser_name} - {root_cache}"),
-                );
+        let mut cache_jobs: Vec<(PathBuf, String)> = Vec::new();
+        let mut profiles: Vec<PathBuf> = Vec::new();
+        let mut has_flat_markers = false;
+
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            let is_dir = is_plain_dir_entry(&entry);
+            if is_dir
+                && matches!(
+                    name,
+                    "GrShaderCache"
+                        | "ShaderCache"
+                        | "GraphiteDawnCache"
+                        | "DawnGraphiteCache"
+                        | "DawnWebGPUCache"
+                )
+            {
+                cache_jobs.push((entry.path(), format!("{browser_name} - {name}")));
+            } else if is_dir && Self::is_chromium_profile_name(name) {
+                profiles.push(entry.path());
+            } else if name == "Cache" || name == "Network" || name == "History" {
+                has_flat_markers = true;
             }
         }
 
-        for profile in Self::chromium_profiles(profile_root) {
+        if profiles.is_empty() && has_flat_markers {
+            profiles.push(profile_root.to_path_buf());
+        }
+
+        for profile in profiles {
             let profile_name = profile
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("Default");
             let desc_prefix = format!("{browser_name} ({profile_name})");
-            let cache_dirs = [
-                "Cache",
-                "System Cache",
-                "Code Cache",
-                "GPUCache",
-                "DawnGraphiteCache",
-                "DawnWebGPUCache",
-                "Media Cache",
-                "GrShaderCache",
-                "ShaderCache",
-                "Service Worker\\CacheStorage",
-                "Service Worker\\ScriptCache",
-            ];
-            for c_dir in cache_dirs {
-                let target = profile.join(c_dir);
-                if target.exists() {
-                    clean_directory_contents(
-                        &target,
-                        true,
-                        true,
-                        &|_| true,
-                        mode,
-                        report,
-                        &format!("{desc_prefix} - {c_dir}"),
-                    );
+            Self::collect_chromium_profile_cache_dirs(&profile, &desc_prefix, &mut cache_jobs);
+        }
+
+        match cache_jobs.len() {
+            0 => {}
+            1 => {
+                let (dir, label) = &cache_jobs[0];
+                clean_directory_contents_parallel(dir, true, true, &|_| true, mode, report, label);
+            }
+            n => {
+                let next_idx = AtomicUsize::new(0);
+                let worker_count = n.min(4);
+                let skip_details = report.skip_details;
+                let mod_name = report.module_name.clone();
+                let locals = Mutex::new(Vec::with_capacity(worker_count));
+
+                std::thread::scope(|s| {
+                    for _ in 0..worker_count {
+                        s.spawn(|| {
+                            let mut local = if skip_details {
+                                ModuleReport::summary_only(&mod_name)
+                            } else {
+                                ModuleReport::new(&mod_name)
+                            };
+                            loop {
+                                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                                if idx >= cache_jobs.len() {
+                                    break;
+                                }
+                                let (dir, label) = &cache_jobs[idx];
+                                clean_directory_contents(
+                                    dir,
+                                    true,
+                                    true,
+                                    &|_| true,
+                                    mode,
+                                    &mut local,
+                                    label,
+                                );
+                            }
+                            if let Ok(mut guard) = locals.lock() {
+                                guard.push(local);
+                            }
+                        });
+                    }
+                });
+
+                if let Ok(results) = locals.into_inner() {
+                    for local in results {
+                        report.merge(local);
+                    }
                 }
             }
         }
@@ -240,18 +340,16 @@ impl BrowserPrivacyEraser {
             .join("Mozilla")
             .join("Firefox")
             .join("Profiles");
-        if local_profiles.exists()
-            && let Ok(entries) = fs::read_dir(&local_profiles)
-        {
+        if let Ok(entries) = fs::read_dir(&local_profiles) {
             for entry in entries.flatten() {
-                let profile_dir = entry.path();
-                if profile_dir.is_dir() {
+                if is_plain_dir_entry(&entry) {
+                    let profile_dir = entry.path();
                     let profile_name = profile_dir
                         .file_name()
                         .and_then(|n| n.to_str())
                         .unwrap_or("Profile");
                     let cache2 = profile_dir.join("cache2");
-                    clean_directory_contents(
+                    clean_directory_contents_parallel(
                         &cache2,
                         true,
                         true,
@@ -562,42 +660,70 @@ impl CleanerModule for BrowserPrivacyEraser {
             .join("User Data");
         let vivaldi_path = local_appdata.join("Vivaldi").join("User Data");
 
-        render_progress("Auditing Google Chrome", 1, 6);
-        if chrome_path.exists() {
-            self.clean_chromium_caches(&chrome_path, "Google Chrome", mode, &mut report);
-            self.clean_chromium_cookies(&chrome_path, "Google Chrome", mode, &mut report);
-            self.clean_chromium_history(&chrome_path, "Google Chrome", mode, &mut report);
-        }
+        let mod_name = self.name();
+        let skip_details = report.skip_details;
+        let done_count = AtomicUsize::new(0);
+        let locals = Mutex::new(Vec::with_capacity(6));
 
-        render_progress("Auditing Microsoft Edge", 2, 6);
-        if edge_path.exists() {
-            self.clean_chromium_caches(&edge_path, "Microsoft Edge", mode, &mut report);
-            self.clean_chromium_cookies(&edge_path, "Microsoft Edge", mode, &mut report);
-            self.clean_chromium_history(&edge_path, "Microsoft Edge", mode, &mut report);
-        }
+        let run_chromium = |path: PathBuf, label: &'static str| {
+            let mut local = if skip_details {
+                ModuleReport::summary_only(mod_name)
+            } else {
+                ModuleReport::new(mod_name)
+            };
+            if path.is_dir() {
+                self.clean_chromium_caches(&path, label, mode, &mut local);
+                self.clean_chromium_cookies(&path, label, mode, &mut local);
+                self.clean_chromium_history(&path, label, mode, &mut local);
+            }
+            let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+            render_progress(&format!("Auditing {label}"), done, 6);
+            if let Ok(mut guard) = locals.lock() {
+                guard.push(local);
+            }
+        };
 
-        render_progress("Auditing Mozilla Firefox", 3, 6);
-        self.clean_firefox_caches(mode, &mut report);
-        self.clean_firefox_cookies(mode, &mut report);
-        self.clean_firefox_history_and_sessions(mode, &mut report);
+        std::thread::scope(|s| {
+            s.spawn(move || run_chromium(chrome_path, "Google Chrome"));
+            s.spawn(move || run_chromium(edge_path, "Microsoft Edge"));
+            s.spawn(|| {
+                let mut local = if skip_details {
+                    ModuleReport::summary_only(mod_name)
+                } else {
+                    ModuleReport::new(mod_name)
+                };
+                self.clean_firefox_caches(mode, &mut local);
+                self.clean_firefox_cookies(mode, &mut local);
+                self.clean_firefox_history_and_sessions(mode, &mut local);
+                let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                render_progress("Auditing Mozilla Firefox", done, 6);
+                if let Ok(mut guard) = locals.lock() {
+                    guard.push(local);
+                }
+            });
+            s.spawn(|| {
+                let mut local = if skip_details {
+                    ModuleReport::summary_only(mod_name)
+                } else {
+                    ModuleReport::new(mod_name)
+                };
+                self.clean_opera_caches(mode, &mut local);
+                self.clean_opera_cookies(mode, &mut local);
+                self.clean_opera_history(mode, &mut local);
+                let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                render_progress("Auditing Opera & Opera GX", done, 6);
+                if let Ok(mut guard) = locals.lock() {
+                    guard.push(local);
+                }
+            });
+            s.spawn(move || run_chromium(brave_path, "Brave Browser"));
+            s.spawn(move || run_chromium(vivaldi_path, "Vivaldi"));
+        });
 
-        render_progress("Auditing Opera & Opera GX", 4, 6);
-        self.clean_opera_caches(mode, &mut report);
-        self.clean_opera_cookies(mode, &mut report);
-        self.clean_opera_history(mode, &mut report);
-
-        render_progress("Auditing Brave Browser", 5, 6);
-        if brave_path.exists() {
-            self.clean_chromium_caches(&brave_path, "Brave Browser", mode, &mut report);
-            self.clean_chromium_cookies(&brave_path, "Brave Browser", mode, &mut report);
-            self.clean_chromium_history(&brave_path, "Brave Browser", mode, &mut report);
-        }
-
-        render_progress("Auditing Vivaldi Browser", 6, 6);
-        if vivaldi_path.exists() {
-            self.clean_chromium_caches(&vivaldi_path, "Vivaldi", mode, &mut report);
-            self.clean_chromium_cookies(&vivaldi_path, "Vivaldi", mode, &mut report);
-            self.clean_chromium_history(&vivaldi_path, "Vivaldi", mode, &mut report);
+        if let Ok(results) = locals.into_inner() {
+            for local in results {
+                report.merge(local);
+            }
         }
 
         report.duration_ms = start_time.elapsed().as_millis();

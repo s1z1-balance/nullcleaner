@@ -460,3 +460,22 @@ fn uninstaller_detects_and_purges_windows_service_remnants() {
     let _ = hkcu.delete_subkey_all(&prefix);
     let _ = std::fs::remove_dir_all(&install_dir);
 }
+
+#[test]
+fn lazy_app_scan_omits_icon_buffers_until_requested() {
+    use crate::uninstaller::{extract_icons_for_apps, scan_installed_apps_no_icons};
+
+    let mut apps = scan_installed_apps_no_icons();
+    assert!(!apps.is_empty());
+    assert!(
+        apps.iter().all(|a| a.icon_image.is_none()),
+        "scan_installed_apps_no_icons must not allocate icon buffers"
+    );
+
+    let sample_len = apps.len().min(10);
+    extract_icons_for_apps(&mut apps[..sample_len]);
+    assert!(
+        apps[..sample_len].iter().any(|a| a.icon_image.is_some()),
+        "extract_icons_for_apps should populate icons on demand"
+    );
+}
