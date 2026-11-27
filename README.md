@@ -1,21 +1,21 @@
-# Open Cleaner (`open-cleaner`)
+# `nullcleaner`
 
 > Open-source Windows system cleaner built natively in **Rust** — cache & privacy purging, guarded registry verification, complete application uninstallation, and risk-tiered bloatware removal — with a frameless, hard-edged egui interface.
 
-Open Cleaner ships as a single portable executable with **no runtime dependencies**. Fonts are embedded at compile time, and all cleaning runs against verified Windows paths with its own secure-deletion and permission-recovery engine. No telemetry, no accounts.
+nullcleaner ships as a single portable executable with **no runtime dependencies**. Fonts are embedded at compile time, and all cleaning runs against verified Windows paths with its own secure-deletion and permission-recovery engine. No telemetry, no accounts.
 
 ---
 
 ## Download
 
-- **[Download the latest `open-cleaner.exe`](https://github.com/shafo3i/open-cleaner/releases/latest/download/open-cleaner.exe)**
-- [View all releases](https://github.com/shafo3i/open-cleaner/releases)
+- **[Download the latest `nullcleaner.exe`](https://github.com/s1z1-balance/nullcleaner/releases/latest/download/nullcleaner.exe)**
+- [View all releases](https://github.com/s1z1-balance/nullcleaner/releases)
 
 ---
 
 ## Screenshot
 
-![Open Cleaner](assets/screenshots/open-cleaner.png)
+![Open Cleaner](assets/screenshots/nullcleaner.png)
 
 ---
 
@@ -47,13 +47,13 @@ Prerequisites: stable Rust (edition 2024) on Windows.
 
 ```powershell
 cargo build --release
-# → target\release\open-cleaner.exe
+# → target\release\nullcleaner.exe
 ```
 
 Run the GUI:
 
 ```powershell
-.\target\release\open-cleaner.exe
+.\target\release\nullcleaner.exe
 ```
 
 The release build is a **windows-subsystem** binary, so no console window appears. The terminal/CLI mode is available behind the `cli` feature:
@@ -68,30 +68,30 @@ cargo run --features cli -- --help
 
 ### GUI
 
-Launch `open-cleaner.exe` and switch modules from the left sidebar. Use the header controls to toggle **GRID / TABLE** views, light/dark theme, and refresh. The footer `GITHUB ↗` link opens this repository.
+Launch `nullcleaner.exe` and switch modules from the left sidebar. Use the header controls to toggle **GRID / TABLE** views, light/dark theme, and refresh. The footer `GITHUB ↗` link opens this repository.
 
 ### CLI
 
 ```powershell
 # Safe preview scan (audits without deleting)
-open-cleaner.exe --scan
+nullcleaner.exe --scan
 
 # Standard purge
-open-cleaner.exe --clean
+nullcleaner.exe --clean
 
 # Best-effort zero-fill purge
-open-cleaner.exe --secure
+nullcleaner.exe --secure
 
 # Target a specific module
-open-cleaner.exe --module filesystem --clean
-open-cleaner.exe --module browser --clean
-open-cleaner.exe --module registry --scan
+nullcleaner.exe --module filesystem --clean
+nullcleaner.exe --module browser --clean
+nullcleaner.exe --module registry --scan
 
 # Interactive terminal menu
-open-cleaner.exe --cli
+nullcleaner.exe --cli
 
 # Verbose output (shows touched paths)
-open-cleaner.exe --scan --verbose
+nullcleaner.exe --scan --verbose
 ```
 
 > The CLI requires building with `--features cli`; the default GUI build hides the console.
@@ -146,7 +146,7 @@ The update source is configured in `src/updater.rs` (`REPO_OWNER` / `REPO_NAME`)
 ## Project layout
 
 ```
-open-cleaner/
+nullcleaner/
 ├── Cargo.toml
 ├── dist-workspace.toml      # cargo-dist release config
 ├── assets/
