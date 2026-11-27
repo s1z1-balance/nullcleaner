@@ -1,174 +1,40 @@
-# `nullcleaner`
+# nullcleaner
 
-> Open-source Windows system cleaner built natively in **Rust** — cache & privacy purging, guarded registry verification, complete application uninstallation, and risk-tiered bloatware removal — with a frameless, hard-edged egui interface.
+A Windows cleanup utility built with Rust and egui. Scan temporary files and privacy traces, inspect registry entries, uninstall applications, and manage preinstalled software from a single interface.
 
-nullcleaner ships as a single portable executable with **no runtime dependencies**. Fonts are embedded at compile time, and all cleaning runs against verified Windows paths with its own secure-deletion and permission-recovery engine. No telemetry, no accounts.
+[Download the latest release](https://github.com/s1z1-balance/nullcleaner/releases/latest) · [All releases](https://github.com/s1z1-balance/nullcleaner/releases)
 
----
+## Features
 
-## Download
+- Scan and clean Windows, browser, application, developer-tool, graphics, and privacy caches.
+- Inspect registry entries and optionally back up keys before removing them.
+- Uninstall Win32 and AppX applications and inspect leftover files and registry entries.
+- Review preinstalled apps and policies by risk level before selecting them for removal.
+- View audit logs and switch between table and grid views.
+- Use the command line to scan, clean, manage startup entries, and produce JSON output.
 
-- **[Download the latest `nullcleaner.exe`](https://github.com/s1z1-balance/nullcleaner/releases/latest/download/nullcleaner.exe)**
-- [View all releases](https://github.com/s1z1-balance/nullcleaner/releases)
+## Build and run
 
----
-
-## Highlights
-
-A native GUI with six modules in the sidebar:
-
-| Module | What it does |
-|---|---|
-| **Cleaner** | Disk, browser, app, developer, GPU and privacy caches — audited with live reclaim metrics |
-| **Registry** | Guarded integrity verification of App Paths, MUI cache, startup entries and more |
-| **Uninstaller** | Complete removal of Win32 + AppX/MSIX apps with deep remnant purging |
-| **Utilities** | Software uninstaller, startup optimizer, and a `winget`-based updater |
-| **Bloatware** | Preinstalled apps, telemetry/advertising policies, and optional features — each labeled **Safe / Careful / Expert** with explicit opt-in and a consent flow |
-| **Audit Logs** | Session events and a running history of every debloat pass |
-
-Other key capabilities:
-
-- **Secure deletion** — POSIX unlink fallback for shared-open files, read-only attribute recovery, lock/access-denied handling, and optional `0x00` zero-fill wipe (`--secure`).
-- **Background workers** — scanning, purging, uninstalling and debloating run off the UI thread with live progress and audit reporting.
-- **Self-updater** — checks GitHub Releases on launch and can download + replace the running binary, then restart.
-- **CLI mode** — opt-in via the `cli` feature for scripting/automation.
-
----
-
-## Build
-
-Prerequisites: stable Rust (edition 2024) on Windows.
+Requires Windows and a stable Rust toolchain with edition 2024 support.
 
 ```powershell
 cargo build --release
-# → target\release\nullcleaner.exe
-```
-
-Run the GUI:
-
-```powershell
 .\target\release\nullcleaner.exe
 ```
 
-The release build is a **windows-subsystem** binary, so no console window appears. The terminal/CLI mode is available behind the `cli` feature:
+For a console-enabled build, use the `cli` feature:
 
 ```powershell
-cargo run --features cli -- --help
+cargo run --release --features cli -- --help
+cargo run --release --features cli -- --scan
+cargo run --release --features cli -- --module browser --clean
+cargo run --release --features cli -- --scan --json
 ```
 
----
+Run `--help` for the full list of options, including exclusions, file age, registry backups, and startup management.
 
-## Usage
+## Before cleaning
 
-### GUI
+Review scan results and selected items before removal. Some system-wide operations, including certain bloatware changes and restore-point creation, require administrator privileges. Create a restore point before changing Windows features or policies.
 
-Launch `nullcleaner.exe` and switch modules from the left sidebar. Use the header controls to toggle **GRID / TABLE** views, light/dark theme, and refresh. The footer `GITHUB ↗` link opens this repository.
-
-### CLI
-
-```powershell
-# Safe preview scan (audits without deleting)
-nullcleaner.exe --scan
-
-# Standard purge
-nullcleaner.exe --clean
-
-# Best-effort zero-fill purge
-nullcleaner.exe --secure
-
-# Target a specific module
-nullcleaner.exe --module filesystem --clean
-nullcleaner.exe --module browser --clean
-nullcleaner.exe --module registry --scan
-
-# Interactive terminal menu
-nullcleaner.exe --cli
-
-# Verbose output (shows touched paths)
-nullcleaner.exe --scan --verbose
-```
-
-> The CLI requires building with `--features cli`; the default GUI build hides the console.
-
----
-
-## Administrator rights
-
-Most cleanup works without elevation. The following **require** running as administrator (the app shows a privilege notice when it is not elevated):
-
-- Windows **restore point** creation before a debloat pass
-- **De-provisioning** preinstalled Appx packages (so they don't return for new users)
-- **Optional feature** removal via DISM (`Remove-Capability`)
-- **Machine-wide** policies (e.g. telemetry level)
-
----
-
-## Bloatware risk model
-
-Every bloat item is classified and individually opt-in — nothing is auto-selected:
-
-- **Safe** — removable & re-installable; no system function is affected.
-- **Careful** — removes a first-party feature; reversible from the Microsoft Store.
-- **Expert** — touches system servicing/policies; may affect Windows Update and is not guaranteed reversible.
-
-A confirmation dialog summarizes the selected items by tier, warns that removal can break Windows features, and offers a restore point before continuing.
-
----
-
-## Packaging & releases
-
-`cargo-dist` is configured in `dist-workspace.toml`:
-
-```powershell
-cargo install cargo-dist
-cargo dist init      # generate the GitHub Actions release workflow
-cargo dist build     # build the exe + MSI/NSIS installers locally
-```
-
-Pushing a `v*` tag (e.g. `v0.2.0`) triggers a release build on GitHub Actions and publishes the binary + installers to GitHub Releases.
-
----
-
-## Updates
-
-On startup, the app polls the latest GitHub Release for this repository and compares it with the running version. If a newer release exists, a toast appears with **DISMISS** / **UPDATE NOW**. `UPDATE NOW` downloads the release archive, replaces the running executable (`self_update`), and restarts the app.
-
-The update source is configured in `src/updater.rs` (`REPO_OWNER` / `REPO_NAME`).
-
----
-
-## Project layout
-
-```
-nullcleaner/
-├── Cargo.toml
-├── dist-workspace.toml      # cargo-dist release config
-├── assets/
-│   └── fonts/               # Archivo, GeistMono, Inter (embedded)
-└── src/
-    ├── main.rs              # entry point + CLI dispatcher
-    ├── core/                # CleanMode, secure deletion engine, terminal UI
-    ├── modules/             # cleaner modules:
-    │   ├── filesystem.rs    #   file system purifier
-    │   ├── browser.rs       #   browser privacy eraser
-    │   ├── registry.rs      #   registry analyzer & verifier
-    │   ├── apps.rs          #   desktop/UWP app caches
-    │   ├── devtools.rs      #   developer & AI framework caches
-    │   ├── graphics.rs      #   GPU shader & 3D caches
-    │   ├── privacy.rs       #   user activity & shell traces
-    │   └── rules.rs         #   safe-rule catalog
-    ├── uninstaller/         # app discovery, native uninstallers, remnant purging
-    ├── bloat/               # bloatware model, discovery, and executor
-    ├── updater.rs           # GitHub Releases check + self-update
-    └── ui/                  # egui application (app, sidebar, header, views, theme, widgets)
-```
-
----
-
-## Safety
-
-- **Symlink/junction protection** — traversal never follows links out of the target boundary.
-- **Verified paths** — only whitelisted locations are touched; registry entries are verified against the filesystem before removal.
-- **No data resurrection guarantee** — zero-fill is best-effort and is not a secure-erasure guarantee on SSDs, copy-on-write filesystems, or cloud-synced storage.
-- **Use at your own risk** — debloating can break Windows Update or features; create a restore point first.
-
+Zero overwrite is best effort; it does not guarantee secure erasure on SSDs, copy-on-write filesystems, or cloud-synced storage.
