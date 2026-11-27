@@ -1,13 +1,80 @@
 use std::env;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::CleanerModule;
-use crate::core::cleaner::clean_directory_contents;
+use crate::core::cleaner::{clean_directory_contents, clean_directory_contents_parallel};
 use crate::core::ui::render_progress;
 use crate::core::{CleanMode, ModuleReport};
 
 pub struct GraphicsCleaner;
+
+fn clean_shader_dirs_parallel(
+    dirs: Vec<(PathBuf, &'static str)>,
+    mode: CleanMode,
+    report: &mut ModuleReport,
+) {
+    match dirs.len() {
+        0 => {}
+        1 => {
+            clean_directory_contents_parallel(
+                &dirs[0].0,
+                true,
+                true,
+                &|_| true,
+                mode,
+                report,
+                dirs[0].1,
+            );
+        }
+        n => {
+            let next_idx = AtomicUsize::new(0);
+            let worker_count = n.min(4);
+            let skip_details = report.skip_details;
+            let mod_name = report.module_name.clone();
+            let locals = Mutex::new(Vec::with_capacity(worker_count));
+
+            std::thread::scope(|s| {
+                for _ in 0..worker_count {
+                    s.spawn(|| {
+                        let mut local = if skip_details {
+                            ModuleReport::summary_only(&mod_name)
+                        } else {
+                            ModuleReport::new(&mod_name)
+                        };
+                        loop {
+                            let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                            if idx >= dirs.len() {
+                                break;
+                            }
+                            let (dir, label) = &dirs[idx];
+                            clean_directory_contents_parallel(
+                                dir,
+                                true,
+                                true,
+                                &|_| true,
+                                mode,
+                                &mut local,
+                                label,
+                            );
+                        }
+                        if let Ok(mut guard) = locals.lock() {
+                            guard.push(local);
+                        }
+                    });
+                }
+            });
+
+            if let Ok(results) = locals.into_inner() {
+                for local in results {
+                    report.merge(local);
+                }
+            }
+        }
+    }
+}
 
 impl GraphicsCleaner {
     pub fn new() -> Self {
@@ -65,24 +132,23 @@ impl GraphicsCleaner {
     pub fn clean_directx_shaders(&self, mode: CleanMode, report: &mut ModuleReport) {
         if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
             let d3d_cache = local_appdata.join("D3DSCache");
-            if d3d_cache.exists() {
-                clean_directory_contents(
-                    &d3d_cache,
-                    true,
-                    true,
-                    &|_| true,
-                    mode,
-                    report,
-                    "DirectX Shader Cache",
-                );
-            }
+            clean_directory_contents_parallel(
+                &d3d_cache,
+                true,
+                true,
+                &|_| true,
+                mode,
+                report,
+                "DirectX Shader Cache",
+            );
         }
     }
 
     /// 3. NVIDIA & AMD GPU Driver Shader Caches
     pub fn clean_gpu_shaders(&self, mode: CleanMode, report: &mut ModuleReport) {
+        let mut dirs = Vec::new();
         if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
-            let shader_dirs = [
+            for (dir, label) in [
                 (
                     local_appdata.join("NVIDIA").join("DXCache"),
                     "NVIDIA DXCache",
@@ -98,10 +164,9 @@ impl GraphicsCleaner {
                 (local_appdata.join("AMD").join("DxCache"), "AMD DxCache"),
                 (local_appdata.join("AMD").join("GLCache"), "AMD GLCache"),
                 (local_appdata.join("AMD").join("VkCache"), "AMD VkCache"),
-            ];
-            for (dir, label) in shader_dirs {
-                if dir.exists() {
-                    clean_directory_contents(&dir, true, true, &|_| true, mode, report, label);
+            ] {
+                if dir.is_dir() {
+                    dirs.push((dir, label));
                 }
             }
         }
@@ -114,59 +179,52 @@ impl GraphicsCleaner {
                 .join("PerDriverVersion");
             for sub in ["DXCache", "GLCache"] {
                 let dir = nv_low.join(sub);
-                if dir.exists() {
-                    clean_directory_contents(
-                        &dir,
-                        true,
-                        true,
-                        &|_| true,
-                        mode,
-                        report,
-                        "NVIDIA PerDriver Shader Cache",
-                    );
+                if dir.is_dir() {
+                    dirs.push((dir, "NVIDIA PerDriver Shader Cache"));
                 }
             }
         }
+
+        clean_shader_dirs_parallel(dirs, mode, report);
     }
 
     /// 4. Intel GPU Shader Cache & Vulkan Pipeline Cache
     pub fn clean_intel_vulkan_shaders(&self, mode: CleanMode, report: &mut ModuleReport) {
         let mut dirs = Vec::new();
         if let Some(userprofile) = Self::get_env_path("USERPROFILE") {
-            dirs.push((
-                userprofile
-                    .join("AppData")
-                    .join("LocalLow")
-                    .join("Intel")
-                    .join("ShaderCache"),
-                "Intel LocalLow ShaderCache",
-            ));
-        }
-        if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
-            dirs.push((
-                local_appdata.join("Intel").join("ShaderCache"),
-                "Intel Local ShaderCache",
-            ));
-            dirs.push((local_appdata.join("VulkanCache"), "Vulkan Pipeline Cache"));
-        }
-        if let Some(appdata) = Self::get_env_path("APPDATA") {
-            dirs.push((
-                appdata.join("Intel").join("ShaderCache"),
-                "Intel Roaming ShaderCache",
-            ));
-        }
-        if let Some(progdata) = Self::get_env_path("PROGRAMDATA") {
-            dirs.push((
-                progdata.join("Intel").join("ShaderCache"),
-                "Intel ProgramData ShaderCache",
-            ));
-        }
-
-        for (dir, label) in dirs {
-            if dir.exists() {
-                clean_directory_contents(&dir, true, true, &|_| true, mode, report, label);
+            let d = userprofile
+                .join("AppData")
+                .join("LocalLow")
+                .join("Intel")
+                .join("ShaderCache");
+            if d.is_dir() {
+                dirs.push((d, "Intel LocalLow ShaderCache"));
             }
         }
+        if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
+            let d1 = local_appdata.join("Intel").join("ShaderCache");
+            if d1.is_dir() {
+                dirs.push((d1, "Intel Local ShaderCache"));
+            }
+            let d2 = local_appdata.join("VulkanCache");
+            if d2.is_dir() {
+                dirs.push((d2, "Vulkan Pipeline Cache"));
+            }
+        }
+        if let Some(appdata) = Self::get_env_path("APPDATA") {
+            let d = appdata.join("Intel").join("ShaderCache");
+            if d.is_dir() {
+                dirs.push((d, "Intel Roaming ShaderCache"));
+            }
+        }
+        if let Some(progdata) = Self::get_env_path("PROGRAMDATA") {
+            let d = progdata.join("Intel").join("ShaderCache");
+            if d.is_dir() {
+                dirs.push((d, "Intel ProgramData ShaderCache"));
+            }
+        }
+
+        clean_shader_dirs_parallel(dirs, mode, report);
     }
 
     /// 5. Windows Photos & Media Engine Cache
@@ -357,29 +415,56 @@ impl CleanerModule for GraphicsCleaner {
         let mut report = ModuleReport::new(self.name());
         let start_time = Instant::now();
 
-        let tasks = [
-            "Explorer Thumbnail & Icon Caches",
-            "DirectX Compiled Shader Cache",
-            "NVIDIA & AMD GPU Driver Shaders",
-            "Intel ShaderCache & Vulkan Pipeline Cache",
-            "Windows Photos & Media Engine Cache",
+        let targets = [
+            ("gfx_thumbnails", "Explorer Thumbnail & Icon Caches"),
+            ("gfx_directx_shaders", "DirectX Compiled Shader Cache"),
+            ("gfx_gpu_shaders", "NVIDIA & AMD GPU Driver Shaders"),
+            (
+                "gfx_intel_vulkan_shaders",
+                "Intel ShaderCache & Vulkan Pipeline Cache",
+            ),
+            (
+                "gfx_windows_photos_cache",
+                "Windows Photos & Media Engine Cache",
+            ),
         ];
-        let total = tasks.len();
+        let total = targets.len();
+        let next_idx = AtomicUsize::new(0);
+        let done_count = AtomicUsize::new(0);
+        let skip_details = report.skip_details;
+        let mod_name = self.name();
+        let locals = Mutex::new(Vec::with_capacity(total));
 
-        render_progress(tasks[0], 1, total);
-        self.clean_thumbnails(mode, &mut report);
+        std::thread::scope(|s| {
+            for _ in 0..total {
+                s.spawn(|| {
+                    let mut local = if skip_details {
+                        ModuleReport::summary_only(mod_name)
+                    } else {
+                        ModuleReport::new(mod_name)
+                    };
+                    loop {
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        if idx >= total {
+                            break;
+                        }
+                        let (tid, label) = targets[idx];
+                        self.clean_target(tid, mode, &mut local);
+                        let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                        render_progress(label, done, total);
+                    }
+                    if let Ok(mut guard) = locals.lock() {
+                        guard.push(local);
+                    }
+                });
+            }
+        });
 
-        render_progress(tasks[1], 2, total);
-        self.clean_directx_shaders(mode, &mut report);
-
-        render_progress(tasks[2], 3, total);
-        self.clean_gpu_shaders(mode, &mut report);
-
-        render_progress(tasks[3], 4, total);
-        self.clean_intel_vulkan_shaders(mode, &mut report);
-
-        render_progress(tasks[4], 5, total);
-        self.clean_windows_photos_cache(mode, &mut report);
+        if let Ok(results) = locals.into_inner() {
+            for local in results {
+                report.merge(local);
+            }
+        }
 
         report.duration_ms = start_time.elapsed().as_millis();
         report

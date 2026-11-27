@@ -1,9 +1,13 @@
 use std::env;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::CleanerModule;
-use crate::core::cleaner::{CleanResult, clean_directory_contents, secure_delete_file};
+use crate::core::cleaner::{
+    CleanResult, clean_directory_contents, clean_directory_contents_parallel, secure_delete_file,
+};
 use crate::core::ui::render_progress;
 use crate::core::{CleanMode, ModuleReport};
 
@@ -21,23 +25,21 @@ impl FileSystemCleaner {
 
     pub fn clean_user_temp(&self, mode: CleanMode, report: &mut ModuleReport) {
         let user_temp = env::temp_dir();
-        if user_temp.exists() {
-            clean_directory_contents(
-                &user_temp,
-                true,
-                true, // Keep root Temp directory
-                &|_| true,
-                mode,
-                report,
-                "User Temporary Files",
-            );
-        }
+        clean_directory_contents_parallel(
+            &user_temp,
+            true,
+            true, // Keep root Temp directory
+            &|_| true,
+            mode,
+            report,
+            "User Temporary Files",
+        );
     }
 
     pub fn clean_win_temp(&self, mode: CleanMode, report: &mut ModuleReport) {
         if let Some(windir) = Self::get_env_path("WINDIR") {
             let win_temp = windir.join("Temp");
-            clean_directory_contents(
+            clean_directory_contents_parallel(
                 &win_temp,
                 true,
                 true,
@@ -179,7 +181,7 @@ impl FileSystemCleaner {
                 .join("SoftwareDistribution")
                 .join("DeliveryOptimization")
                 .join("Cache");
-            clean_directory_contents(
+            clean_directory_contents_parallel(
                 &do_cache,
                 true,
                 true,
@@ -322,40 +324,36 @@ impl FileSystemCleaner {
     pub fn clean_wu_download(&self, mode: CleanMode, report: &mut ModuleReport) {
         if let Some(windir) = Self::get_env_path("WINDIR") {
             let wu_download = windir.join("SoftwareDistribution").join("Download");
-            if wu_download.exists() {
-                clean_directory_contents(
-                    &wu_download,
-                    true,
-                    true,
-                    &|_| true,
-                    mode,
-                    report,
-                    "Windows Update Download Cache",
-                );
-            }
+            clean_directory_contents_parallel(
+                &wu_download,
+                true,
+                true,
+                &|_| true,
+                mode,
+                report,
+                "Windows Update Download Cache",
+            );
 
             let wu_datastore_logs = windir
                 .join("SoftwareDistribution")
                 .join("DataStore")
                 .join("Logs");
-            if wu_datastore_logs.exists() {
-                clean_directory_contents(
-                    &wu_datastore_logs,
-                    true,
-                    true,
-                    &|p| {
-                        p.extension()
-                            .and_then(|e| e.to_str())
-                            .map(|ext| {
-                                ext.eq_ignore_ascii_case("log") || ext.eq_ignore_ascii_case("jrs")
-                            })
-                            .unwrap_or(false)
-                    },
-                    mode,
-                    report,
-                    "Windows Update DataStore Logs",
-                );
-            }
+            clean_directory_contents(
+                &wu_datastore_logs,
+                true,
+                true,
+                &|p| {
+                    p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|ext| {
+                            ext.eq_ignore_ascii_case("log") || ext.eq_ignore_ascii_case("jrs")
+                        })
+                        .unwrap_or(false)
+                },
+                mode,
+                report,
+                "Windows Update DataStore Logs",
+            );
         }
     }
 
@@ -433,25 +431,23 @@ impl FileSystemCleaner {
                 .join("INetCache");
             for sub in ["IE", "Content.IE5"] {
                 let target_dir = inet_root.join(sub);
-                if target_dir.exists() {
-                    clean_directory_contents(
-                        &target_dir,
-                        true,
-                        true,
-                        &|p| {
-                            p.file_name()
-                                .and_then(|n| n.to_str())
-                                .map(|name| {
-                                    !name.eq_ignore_ascii_case("container.dat")
-                                        && !name.eq_ignore_ascii_case("desktop.ini")
-                                })
-                                .unwrap_or(true)
-                        },
-                        mode,
-                        report,
-                        "Windows WinINet Cache",
-                    );
-                }
+                clean_directory_contents_parallel(
+                    &target_dir,
+                    true,
+                    true,
+                    &|p| {
+                        p.file_name()
+                            .and_then(|n| n.to_str())
+                            .map(|name| {
+                                !name.eq_ignore_ascii_case("container.dat")
+                                    && !name.eq_ignore_ascii_case("desktop.ini")
+                            })
+                            .unwrap_or(true)
+                    },
+                    mode,
+                    report,
+                    "Windows WinINet Cache",
+                );
             }
         }
     }
@@ -621,62 +617,59 @@ impl CleanerModule for FileSystemCleaner {
         let mut report = ModuleReport::new(self.name());
         let start_time = Instant::now();
 
-        let tasks = [
-            "User Temporary Directory",
-            "Windows System Temp",
-            "Windows System Logs (*.log)",
-            "System Crash Dumps & MiniDumps",
-            "Windows Error Reporting (WER)",
-            "Windows Delivery Optimization",
-            "Windows Recycle Bin",
-            "Windows Event Trace Logs (*.etl)",
-            "Windows Client CBS Temp Files",
-            "Windows Update Download Cache",
-            "Driver SetupAPI, Panther & CLR Logs",
-            "Windows WinINet Cache",
-            "Windows Cryptnet URL Cache",
+        let targets = [
+            ("fs_user_temp", "User Temporary Directory"),
+            ("fs_win_temp", "Windows System Temp"),
+            ("fs_logs", "Windows System Logs (*.log)"),
+            ("fs_crash_dumps", "System Crash Dumps & MiniDumps"),
+            ("fs_wer", "Windows Error Reporting (WER)"),
+            ("fs_delivery_opt", "Windows Delivery Optimization"),
+            ("fs_recycle", "Windows Recycle Bin"),
+            ("fs_event_traces", "Windows Event Trace Logs (*.etl)"),
+            ("fs_client_cbs_temp", "Windows Client CBS Temp Files"),
+            ("fs_wu_download", "Windows Update Download Cache"),
+            ("fs_setup_clr_logs", "Driver SetupAPI, Panther & CLR Logs"),
+            ("fs_inet_cache", "Windows WinINet Cache"),
+            ("fs_cryptnet_cache", "Windows Cryptnet URL Cache"),
         ];
 
-        let total_tasks = tasks.len();
+        let total_tasks = targets.len();
+        let next_idx = AtomicUsize::new(0);
+        let done_count = AtomicUsize::new(0);
+        let skip_details = report.skip_details;
+        let mod_name = self.name();
+        let locals = Mutex::new(Vec::with_capacity(6));
 
-        render_progress(tasks[0], 1, total_tasks);
-        self.clean_user_temp(mode, &mut report);
+        std::thread::scope(|s| {
+            for _ in 0..6 {
+                s.spawn(|| {
+                    let mut local = if skip_details {
+                        ModuleReport::summary_only(mod_name)
+                    } else {
+                        ModuleReport::new(mod_name)
+                    };
+                    loop {
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        if idx >= total_tasks {
+                            break;
+                        }
+                        let (tid, label) = targets[idx];
+                        self.clean_target(tid, mode, &mut local);
+                        let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                        render_progress(label, done, total_tasks);
+                    }
+                    if let Ok(mut guard) = locals.lock() {
+                        guard.push(local);
+                    }
+                });
+            }
+        });
 
-        render_progress(tasks[1], 2, total_tasks);
-        self.clean_win_temp(mode, &mut report);
-
-        render_progress(tasks[2], 3, total_tasks);
-        self.clean_logs(mode, &mut report);
-
-        render_progress(tasks[3], 4, total_tasks);
-        self.clean_crash_dumps(mode, &mut report);
-
-        render_progress(tasks[4], 5, total_tasks);
-        self.clean_wer(mode, &mut report);
-
-        render_progress(tasks[5], 6, total_tasks);
-        self.clean_delivery_opt(mode, &mut report);
-
-        render_progress(tasks[6], 7, total_tasks);
-        self.clean_recycle_bin(mode, &mut report);
-
-        render_progress(tasks[7], 8, total_tasks);
-        self.clean_event_traces(mode, &mut report);
-
-        render_progress(tasks[8], 9, total_tasks);
-        self.clean_client_cbs_temp(mode, &mut report);
-
-        render_progress(tasks[9], 10, total_tasks);
-        self.clean_wu_download(mode, &mut report);
-
-        render_progress(tasks[10], 11, total_tasks);
-        self.clean_setup_clr_logs(mode, &mut report);
-
-        render_progress(tasks[11], 12, total_tasks);
-        self.clean_inet_cache(mode, &mut report);
-
-        render_progress(tasks[12], 13, total_tasks);
-        self.clean_cryptnet_cache(mode, &mut report);
+        if let Ok(results) = locals.into_inner() {
+            for local in results {
+                report.merge(local);
+            }
+        }
 
         report.duration_ms = start_time.elapsed().as_millis();
         report

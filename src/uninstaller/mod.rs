@@ -4,7 +4,10 @@ pub mod icons;
 pub mod model;
 pub mod remnants;
 
-pub use discovery::{scan_installed_apps, scan_installed_apps_with_prefix};
+pub use discovery::{
+    extract_icons_for_apps, scan_installed_apps, scan_installed_apps_no_icons,
+    scan_installed_apps_with_prefix,
+};
 pub use executor::{
     detect_installer_kind, execute_native_uninstaller, is_success_exit_code,
     normalize_uninstall_command, split_command_line, terminate_processes_in_dir,

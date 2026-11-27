@@ -1,5 +1,6 @@
 //! Background worker conductor: thread dispatching and asynchronous event routing.
 
+use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
@@ -11,9 +12,11 @@ use crate::core::ui::format_bytes;
 use crate::ui::app::SystemCleanerApp;
 use crate::ui::logs_view;
 use crate::ui::model::TargetStatus;
+use crate::ui::sidebar::AppTab;
 use crate::uninstaller::{
     InstalledApp, UninstallOptions, UninstallPhase, UninstallProgress, UninstallReport,
-    scan_installed_apps, uninstall_application_with_progress,
+    extract_icons_for_apps, scan_installed_apps, scan_installed_apps_no_icons,
+    uninstall_application_with_progress,
 };
 use crate::updater::UpdateInfo;
 
@@ -36,6 +39,9 @@ pub(crate) enum WorkerResult {
     },
     AppsScanFinished {
         apps: Vec<InstalledApp>,
+    },
+    AppIconsLoaded {
+        icons: Vec<(String, Option<Arc<egui::ColorImage>>)>,
     },
     AppUninstallProgress {
         progress: UninstallProgress,
@@ -74,17 +80,67 @@ pub(crate) struct TargetReport {
     pub(crate) failed: usize,
 }
 
+/// Assigns higher priority to historically large/deep directory trees so worker threads
+/// start heavy targets immediately (Longest-Processing-Time-first scheduling).
+fn target_priority_weight(id: &str) -> u8 {
+    match id {
+        "fs_user_temp" | "dev_node_cache" | "dev_gradle_maven_cache" | "dev_jetbrains_cache" => 100,
+        "br_chrome_cache" | "br_edge_cache" | "br_firefox_cache" | "br_brave_cache"
+        | "br_opera_cache" | "app_discord_cache" | "app_steam_cache" | "app_spotify_cache"
+        | "app_teams_slack_cache" => 90,
+        "fs_win_temp" | "fs_wu_download" | "fs_inet_cache" | "gfx_gpu_shaders"
+        | "dev_vscode_cursor_cache" | "dev_cargo_rust_cache" | "dev_ai_models_cache" => 80,
+        _ if id.ends_with("_cache") => 60,
+        _ if id.starts_with("reg_") => 20,
+        _ => 40,
+    }
+}
+
+fn optimal_worker_count(task_count: usize) -> usize {
+    let cores = thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(8);
+    task_count.clamp(1, cores.clamp(8, 12))
+}
+
 impl SystemCleanerApp {
     /// Dispatches a background scan of installed applications across Registry and AppX catalogs.
+    /// Defers icon extraction when the user is not viewing the Uninstaller tab to save RAM.
     pub(crate) fn run_apps_scan(&mut self) {
         if self.uninstaller_state.is_scanning || self.uninstaller_state.is_uninstalling {
             return;
         }
         self.uninstaller_state.is_scanning = true;
+        let with_icons = self.active_tab == AppTab::Uninstaller;
         let tx = self.tx.clone();
         thread::spawn(move || {
-            let apps = scan_installed_apps();
+            let apps = if with_icons {
+                scan_installed_apps()
+            } else {
+                scan_installed_apps_no_icons()
+            };
             let _ = tx.send(WorkerResult::AppsScanFinished { apps });
+        });
+    }
+
+    /// Lazily extracts application icons in the background when the Uninstaller tab is opened.
+    pub(crate) fn run_apps_icon_load(&mut self) {
+        if self.uninstaller_state.apps.is_empty()
+            || self.uninstaller_state.icons_loaded
+            || self.uninstaller_state.is_scanning
+        {
+            return;
+        }
+        self.uninstaller_state.icons_loaded = true;
+        let mut batch: Vec<InstalledApp> = self.uninstaller_state.apps.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            extract_icons_for_apps(&mut batch);
+            let icons = batch
+                .into_iter()
+                .filter_map(|a| a.icon_image.map(|img| (a.id, Some(img))))
+                .collect();
+            let _ = tx.send(WorkerResult::AppIconsLoaded { icons });
         });
     }
 
@@ -193,17 +249,18 @@ impl SystemCleanerApp {
         self.metrics.status_text = "AUDITING TARGET REPOSITORIES...".to_string();
 
         let tx = self.tx.clone();
-        let target_ids: Vec<String> = self
+        let mut target_ids: Vec<String> = self
             .targets
             .iter()
             .map(|target| target.id.to_string())
             .collect();
+        target_ids.sort_by(|a, b| target_priority_weight(b).cmp(&target_priority_weight(a)));
         thread::spawn(move || {
             let start = Instant::now();
             let next_idx = AtomicUsize::new(0);
             let results: Mutex<Vec<TargetReport>> =
                 Mutex::new(Vec::with_capacity(target_ids.len()));
-            let worker_count = target_ids.len().clamp(1, 8);
+            let worker_count = optimal_worker_count(target_ids.len());
 
             thread::scope(|s| {
                 for _ in 0..worker_count {
@@ -288,14 +345,16 @@ impl SystemCleanerApp {
         };
 
         let tx = self.tx.clone();
-        let targets_to_clean = target_ids;
+        let mut targets_to_clean = target_ids;
+        targets_to_clean
+            .sort_by(|a, b| target_priority_weight(b).cmp(&target_priority_weight(a)));
 
         thread::spawn(move || {
             let start = Instant::now();
             let next_idx = AtomicUsize::new(0);
             let results: Mutex<Vec<TargetReport>> =
                 Mutex::new(Vec::with_capacity(targets_to_clean.len()));
-            let worker_count = targets_to_clean.len().clamp(1, 8);
+            let worker_count = optimal_worker_count(targets_to_clean.len());
 
             thread::scope(|s| {
                 for _ in 0..worker_count {
@@ -482,7 +541,24 @@ impl SystemCleanerApp {
                 }
                 WorkerResult::AppsScanFinished { apps } => {
                     self.uninstaller_state.is_scanning = false;
+                    self.uninstaller_state.icon_cache.clear();
+                    self.uninstaller_state.icon_cache.shrink_to_fit();
+                    self.uninstaller_state.icons_loaded =
+                        apps.iter().any(|a| a.icon_image.is_some());
                     self.uninstaller_state.apps = apps;
+                }
+                WorkerResult::AppIconsLoaded { icons } => {
+                    if self.active_tab == AppTab::Uninstaller {
+                        let mut map: std::collections::HashMap<String, Option<Arc<egui::ColorImage>>> =
+                            icons.into_iter().collect();
+                        for app in &mut self.uninstaller_state.apps {
+                            if !self.uninstaller_state.icon_cache.contains_key(&app.id)
+                                && let Some(img) = map.remove(&app.id)
+                            {
+                                app.icon_image = img;
+                            }
+                        }
+                    }
                 }
                 WorkerResult::AppUninstallProgress { progress } => {
                     self.metrics.status_text = format!(
@@ -506,7 +582,13 @@ impl SystemCleanerApp {
                 } => {
                     self.uninstaller_state.is_uninstalling = false;
                     self.uninstaller_state.show_completion_modal = true;
+                    self.uninstaller_state.icon_cache.clear();
+                    self.uninstaller_state.icon_cache.shrink_to_fit();
+                    self.uninstaller_state.icons_loaded =
+                        updated_apps.iter().any(|a| a.icon_image.is_some());
                     self.uninstaller_state.apps = updated_apps;
+                    self.uninstaller_state.modal_remnants.clear();
+                    self.uninstaller_state.modal_remnants.shrink_to_fit();
                     self.metrics.status_text = format!(
                         "UNINSTALL COMPLETE: {} ({} REMNANTS PURGED / {} FREED)",
                         report.app_name.to_uppercase(),

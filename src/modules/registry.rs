@@ -437,9 +437,9 @@ impl RegistryAnalyzer {
         let mut drive_cache = DriveCache::default();
         let mut unique_index: HashMap<String, usize> = HashMap::new();
         let mut unique_paths: Vec<String> = Vec::new();
-        let mut candidates: Vec<(String, RegValue, usize)> = Vec::new();
+        let mut candidates: Vec<(String, usize)> = Vec::new();
 
-        for (name, val) in mui_key.enum_values().filter_map(|v| v.ok()) {
+        for (name, _) in mui_key.enum_values().filter_map(|v| v.ok()) {
             let clean_name = if let Some(idx) = name.find(".ApplicationCompany") {
                 &name[..idx]
             } else if let Some(idx) = name.find(".FriendlyAppName") {
@@ -466,7 +466,7 @@ impl RegistryAnalyzer {
                     idx
                 }
             };
-            candidates.push((name, val, path_idx));
+            candidates.push((name, path_idx));
         }
 
         if candidates.is_empty() {
@@ -481,7 +481,7 @@ impl RegistryAnalyzer {
         };
         let full_key = format!(r"HKEY_CURRENT_USER\{mui_path}");
 
-        for (val_name, reg_val, path_idx) in candidates {
+        for (val_name, path_idx) in candidates {
             if !missing[path_idx] {
                 continue;
             }
@@ -490,7 +490,9 @@ impl RegistryAnalyzer {
             if mode.is_dry_run() {
                 report.record_scanned(exe_path, 1, desc);
             } else {
-                if let Some(ref mut b) = backup {
+                if let Some(ref mut b) = backup
+                    && let Ok(reg_val) = mui_key.get_raw_value(&val_name)
+                {
                     b.record_value(&full_key, &val_name, reg_val);
                 }
                 match mui_key.delete_value(&val_name) {
@@ -603,10 +605,10 @@ impl RegistryAnalyzer {
                 continue;
             };
 
-            let candidates: Vec<(String, RegValue)> = compat_key
+            let candidates: Vec<String> = compat_key
                 .enum_values()
-                .filter_map(|v| v.ok())
-                .filter(|(name, _)| {
+                .filter_map(|v| v.ok().map(|(name, _)| name))
+                .filter(|name| {
                     let path = Path::new(name);
                     path.is_absolute() && drive_cache.is_present(path)
                 })
@@ -616,11 +618,10 @@ impl RegistryAnalyzer {
                 continue;
             }
 
-            let candidate_paths: Vec<String> = candidates.iter().map(|(n, _)| n.clone()).collect();
-            let missing = check_paths_missing(&candidate_paths);
+            let missing = check_paths_missing(&candidates);
             let full_key = format!(r"HKEY_CURRENT_USER\{subkey_path}");
 
-            for ((val_name, reg_val), is_missing) in candidates.into_iter().zip(missing) {
+            for (val_name, is_missing) in candidates.into_iter().zip(missing) {
                 if !is_missing {
                     continue;
                 }
@@ -629,7 +630,9 @@ impl RegistryAnalyzer {
                 if mode.is_dry_run() {
                     report.record_scanned(path, 1, desc);
                 } else {
-                    if let Some(ref mut b) = backup {
+                    if let Some(ref mut b) = backup
+                        && let Ok(reg_val) = compat_key.get_raw_value(&val_name)
+                    {
                         b.record_value(&full_key, &val_name, reg_val);
                     }
                     match compat_key.delete_value(&val_name) {

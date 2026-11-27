@@ -3,6 +3,13 @@ pub mod ui;
 
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static GLOBAL_SKIP_DETAILS: AtomicBool = AtomicBool::new(false);
+
+pub fn set_global_skip_details(skip: bool) {
+    GLOBAL_SKIP_DETAILS.store(skip, Ordering::Relaxed);
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub enum CleanMode {
@@ -64,6 +71,7 @@ impl ModuleReport {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             module_name: name.into(),
+            skip_details: GLOBAL_SKIP_DETAILS.load(Ordering::Relaxed),
             ..Default::default()
         }
     }

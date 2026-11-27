@@ -304,30 +304,41 @@ pub fn extract_app_icon(path: &Path, icon_index: i32) -> Option<ColorImage> {
             return None;
         }
 
-        // Convert BGRA to RGBA for egui
-        let mut rgba = vec![0u8; width * height * 4];
+        // Convert BGRA to RGBA in-place to avoid allocating a second full-size pixel buffer.
         let mut has_nonzero_alpha = false;
-        for i in 0..(width * height) {
-            let b = bgra_buf[i * 4];
-            let g = bgra_buf[i * 4 + 1];
-            let r = bgra_buf[i * 4 + 2];
-            let a = bgra_buf[i * 4 + 3];
-            if a > 0 {
+        for px in bgra_buf.chunks_exact_mut(4) {
+            px.swap(0, 2);
+            if px[3] > 0 {
                 has_nonzero_alpha = true;
             }
-            rgba[i * 4] = r;
-            rgba[i * 4 + 1] = g;
-            rgba[i * 4 + 2] = b;
-            rgba[i * 4 + 3] = a;
         }
 
         if !has_nonzero_alpha {
-            for i in 0..(width * height) {
-                rgba[i * 4 + 3] = 255;
+            for px in bgra_buf.chunks_exact_mut(4) {
+                px[3] = 255;
             }
         }
 
-        Some(ColorImage::from_rgba_unmultiplied([width, height], &rgba))
+        // Cap very large icons (e.g. 256x256) at 48x48 to bound per-app RAM usage.
+        if width > 64 || height > 64 {
+            let target_w = 48usize;
+            let target_h = 48usize;
+            let mut scaled = Vec::with_capacity(target_w * target_h * 4);
+            for y in 0..target_h {
+                let sy = (y * height) / target_h;
+                for x in 0..target_w {
+                    let sx = (x * width) / target_w;
+                    let idx = (sy * width + sx) * 4;
+                    scaled.extend_from_slice(&bgra_buf[idx..idx + 4]);
+                }
+            }
+            return Some(ColorImage::from_rgba_unmultiplied(
+                [target_w, target_h],
+                &scaled,
+            ));
+        }
+
+        Some(ColorImage::from_rgba_unmultiplied([width, height], &bgra_buf))
     }
 }
 
