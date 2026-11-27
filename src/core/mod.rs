@@ -52,6 +52,8 @@ pub struct ModuleReport {
     pub bytes_reclaimed: u64,
     pub duration_ms: u128,
     pub details: Vec<CleanItem>,
+    /// When true, counters are updated without allocating per-item `CleanItem` entries.
+    pub skip_details: bool,
 }
 
 impl ModuleReport {
@@ -62,47 +64,75 @@ impl ModuleReport {
         }
     }
 
+    pub fn summary_only(name: impl Into<String>) -> Self {
+        Self {
+            module_name: name.into(),
+            skip_details: true,
+            ..Default::default()
+        }
+    }
+
+    pub fn merge(&mut self, other: ModuleReport) {
+        self.items_scanned += other.items_scanned;
+        self.items_cleaned += other.items_cleaned;
+        self.items_skipped_locked += other.items_skipped_locked;
+        self.items_skipped_permission += other.items_skipped_permission;
+        self.items_failed += other.items_failed;
+        self.bytes_reclaimed += other.bytes_reclaimed;
+        if !self.skip_details {
+            self.details.extend(other.details);
+        }
+    }
+
     pub fn record_scanned(&mut self, path: PathBuf, size: u64, desc: impl Into<String>) {
         self.items_scanned += 1;
         self.bytes_reclaimed += size;
-        self.details.push(CleanItem {
-            path,
-            size_bytes: size,
-            status: ItemStatus::Scanned,
-            description: desc.into(),
-        });
+        if !self.skip_details {
+            self.details.push(CleanItem {
+                path,
+                size_bytes: size,
+                status: ItemStatus::Scanned,
+                description: desc.into(),
+            });
+        }
     }
 
     pub fn record_cleaned(&mut self, path: PathBuf, size: u64, desc: impl Into<String>) {
         self.items_scanned += 1;
         self.items_cleaned += 1;
         self.bytes_reclaimed += size;
-        self.details.push(CleanItem {
-            path,
-            size_bytes: size,
-            status: ItemStatus::Cleaned,
-            description: desc.into(),
-        });
+        if !self.skip_details {
+            self.details.push(CleanItem {
+                path,
+                size_bytes: size,
+                status: ItemStatus::Cleaned,
+                description: desc.into(),
+            });
+        }
     }
 
     pub fn record_skipped_locked(&mut self, path: PathBuf, size: u64, desc: impl Into<String>) {
         self.items_skipped_locked += 1;
-        self.details.push(CleanItem {
-            path,
-            size_bytes: size,
-            status: ItemStatus::SkippedLocked,
-            description: desc.into(),
-        });
+        if !self.skip_details {
+            self.details.push(CleanItem {
+                path,
+                size_bytes: size,
+                status: ItemStatus::SkippedLocked,
+                description: desc.into(),
+            });
+        }
     }
 
     pub fn record_skipped_permission(&mut self, path: PathBuf, size: u64, desc: impl Into<String>) {
         self.items_skipped_permission += 1;
-        self.details.push(CleanItem {
-            path,
-            size_bytes: size,
-            status: ItemStatus::SkippedPermission,
-            description: desc.into(),
-        });
+        if !self.skip_details {
+            self.details.push(CleanItem {
+                path,
+                size_bytes: size,
+                status: ItemStatus::SkippedPermission,
+                description: desc.into(),
+            });
+        }
     }
 
     pub fn record_failed(
@@ -114,12 +144,14 @@ impl ModuleReport {
     ) {
         self.items_scanned += 1;
         self.items_failed += 1;
-        self.details.push(CleanItem {
-            path,
-            size_bytes: size,
-            status: ItemStatus::Failed(err),
-            description: desc.into(),
-        });
+        if !self.skip_details {
+            self.details.push(CleanItem {
+                path,
+                size_bytes: size,
+                status: ItemStatus::Failed(err),
+                description: desc.into(),
+            });
+        }
     }
 }
 

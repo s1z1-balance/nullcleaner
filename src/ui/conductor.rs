@@ -214,7 +214,8 @@ impl SystemCleanerApp {
                                 break;
                             }
                             let id = &target_ids[idx];
-                            let report = crate::modules::execute_target(id, CleanMode::DryRun);
+                            let report =
+                                crate::modules::execute_target_summary(id, CleanMode::DryRun);
                             let tr = TargetReport {
                                 id: id.clone(),
                                 bytes: report.bytes_reclaimed,
@@ -305,14 +306,23 @@ impl SystemCleanerApp {
                                 break;
                             }
                             let tid = &targets_to_clean[idx];
-                            let report = crate::modules::execute_target(tid, mode);
-                            let post_scan = crate::modules::execute_target(tid, CleanMode::DryRun);
+                            let report = crate::modules::execute_target_summary(tid, mode);
+                            let has_remaining = report.items_skipped_locked > 0
+                                || report.items_skipped_permission > 0
+                                || report.items_failed > 0;
+                            let (remaining_bytes, remaining_items) = if has_remaining {
+                                let post_scan =
+                                    crate::modules::execute_target_summary(tid, CleanMode::DryRun);
+                                (post_scan.bytes_reclaimed, post_scan.items_scanned)
+                            } else {
+                                (0, 0)
+                            };
                             let tr = TargetReport {
                                 id: tid.clone(),
                                 bytes: report.bytes_reclaimed,
                                 items: report.items_cleaned,
-                                remaining_bytes: post_scan.bytes_reclaimed,
-                                remaining_items: post_scan.items_scanned,
+                                remaining_bytes,
+                                remaining_items,
                                 locked: report.items_skipped_locked,
                                 permission_denied: report.items_skipped_permission,
                                 failed: report.items_failed,
