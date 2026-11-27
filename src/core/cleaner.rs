@@ -255,18 +255,16 @@ pub fn clean_directory_contents<F>(
 ) where
     F: Fn(&Path) -> bool,
 {
-    if !dir_path.exists() || !dir_path.is_dir() {
-        return;
-    }
-
     let entries = match fs::read_dir(dir_path) {
         Ok(e) => e,
         Err(e) => {
-            report.record_skipped_permission(
-                dir_path.to_path_buf(),
-                0,
-                format!("{category_desc} (Dir read error: {e})"),
-            );
+            if e.kind() != ErrorKind::NotFound && dir_path.is_dir() {
+                report.record_skipped_permission(
+                    dir_path.to_path_buf(),
+                    0,
+                    format!("{category_desc} (Dir read error: {e})"),
+                );
+            }
             return;
         }
     };
@@ -331,6 +329,160 @@ pub fn clean_directory_contents<F>(
                     report.record_failed(path, size, err, category_desc);
                 }
             }
+        }
+    }
+
+    if !preserve_root && !mode.is_dry_run() {
+        let _ = fs::remove_dir(dir_path);
+    }
+}
+
+/// Parallelized top-level directory cleaner for deep/wide cache trees (e.g. `00..ff` shards).
+/// Falls back to sequential traversal when the directory has fewer than 2 subdirectories.
+pub fn clean_directory_contents_parallel<F>(
+    dir_path: &Path,
+    recursive: bool,
+    preserve_root: bool,
+    filter: &F,
+    mode: CleanMode,
+    report: &mut ModuleReport,
+    category_desc: &str,
+) where
+    F: Fn(&Path) -> bool + Sync,
+{
+    if !recursive {
+        clean_directory_contents(
+            dir_path,
+            false,
+            preserve_root,
+            filter,
+            mode,
+            report,
+            category_desc,
+        );
+        return;
+    }
+
+    let entries = match fs::read_dir(dir_path) {
+        Ok(e) => e,
+        Err(e) => {
+            if e.kind() != ErrorKind::NotFound && dir_path.is_dir() {
+                report.record_skipped_permission(
+                    dir_path.to_path_buf(),
+                    0,
+                    format!("{category_desc} (Dir read error: {e})"),
+                );
+            }
+            return;
+        }
+    };
+
+    let mut subdirs = Vec::new();
+    for entry_res in entries {
+        let entry = match entry_res {
+            Ok(entry) => entry,
+            Err(_) => continue,
+        };
+        let metadata = match entry.metadata() {
+            Ok(m) => m,
+            Err(_) => continue,
+        };
+
+        #[cfg(windows)]
+        let is_reparse = {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+            metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+        };
+        #[cfg(not(windows))]
+        let is_reparse = metadata.file_type().is_symlink();
+
+        if is_reparse {
+            continue;
+        }
+
+        let path = entry.path();
+        let file_type = metadata.file_type();
+        if file_type.is_dir() {
+            subdirs.push(path);
+        } else if (file_type.is_file() || file_type.is_symlink()) && filter(&path) {
+            if mode.is_dry_run() {
+                report.record_scanned(path, metadata.len(), category_desc);
+                continue;
+            }
+            match secure_delete_file(&path, mode) {
+                CleanResult::Cleaned(size) => {
+                    report.record_cleaned(path, size, category_desc);
+                }
+                CleanResult::DryRunFound(size) => {
+                    report.record_scanned(path, size, category_desc);
+                }
+                CleanResult::SkippedLocked(size) => {
+                    report.record_skipped_locked(path, size, category_desc);
+                }
+                CleanResult::SkippedPermission(size) => {
+                    report.record_skipped_permission(path, size, category_desc);
+                }
+                CleanResult::Failed(size, err) => {
+                    report.record_failed(path, size, err, category_desc);
+                }
+            }
+        }
+    }
+
+    if subdirs.len() >= 2 {
+        use std::sync::Mutex;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        let next_idx = AtomicUsize::new(0);
+        let worker_count = subdirs.len().min(4);
+        let skip_details = report.skip_details;
+        let mod_name = report.module_name.clone();
+        let merged_reports = Mutex::new(Vec::with_capacity(worker_count));
+
+        std::thread::scope(|s| {
+            for _ in 0..worker_count {
+                s.spawn(|| {
+                    let mut local = if skip_details {
+                        ModuleReport::summary_only(&mod_name)
+                    } else {
+                        ModuleReport::new(&mod_name)
+                    };
+                    loop {
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        if idx >= subdirs.len() {
+                            break;
+                        }
+                        let sub = &subdirs[idx];
+                        clean_directory_contents(
+                            sub,
+                            true,
+                            false,
+                            filter,
+                            mode,
+                            &mut local,
+                            category_desc,
+                        );
+                        if !mode.is_dry_run() {
+                            let _ = fs::remove_dir(sub);
+                        }
+                    }
+                    if let Ok(mut guard) = merged_reports.lock() {
+                        guard.push(local);
+                    }
+                });
+            }
+        });
+
+        if let Ok(locals) = merged_reports.into_inner() {
+            for local in locals {
+                report.merge(local);
+            }
+        }
+    } else if let Some(sub) = subdirs.first() {
+        clean_directory_contents(sub, true, false, filter, mode, report, category_desc);
+        if !mode.is_dry_run() {
+            let _ = fs::remove_dir(sub);
         }
     }
 

@@ -1,14 +1,98 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::CleanerModule;
-use crate::core::cleaner::clean_directory_contents;
+use crate::core::cleaner::{clean_directory_contents, clean_directory_contents_parallel};
 use crate::core::ui::render_progress;
 use crate::core::{CleanMode, ModuleReport};
 
 pub struct AppCacheCleaner;
+
+type AppTask = Box<dyn FnOnce(&mut ModuleReport) + Send>;
+
+fn is_plain_dir(entry: &fs::DirEntry) -> bool {
+    let Ok(metadata) = entry.metadata() else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return false;
+        }
+    }
+    #[cfg(not(windows))]
+    if metadata.file_type().is_symlink() {
+        return false;
+    }
+    metadata.file_type().is_dir()
+}
+
+fn new_matching_report(template: &ModuleReport) -> ModuleReport {
+    if template.skip_details {
+        ModuleReport::summary_only(&template.module_name)
+    } else {
+        ModuleReport::new(&template.module_name)
+    }
+}
+
+fn run_scoped_tasks<F>(report: &mut ModuleReport, tasks: Vec<F>)
+where
+    F: FnOnce(&mut ModuleReport) + Send,
+{
+    match tasks.len() {
+        0 => {}
+        1 => {
+            if let Some(task) = tasks.into_iter().next() {
+                task(report);
+            }
+        }
+        n => {
+            let worker_count = n.min(4);
+            let slots: Vec<Mutex<Option<F>>> = tasks.into_iter().map(|t| Mutex::new(Some(t))).collect();
+            let next_idx = AtomicUsize::new(0);
+            let skip_details = report.skip_details;
+            let mod_name = report.module_name.clone();
+            let locals = Mutex::new(Vec::with_capacity(worker_count));
+
+            std::thread::scope(|s| {
+                for _ in 0..worker_count {
+                    s.spawn(|| {
+                        let mut local = if skip_details {
+                            ModuleReport::summary_only(&mod_name)
+                        } else {
+                            ModuleReport::new(&mod_name)
+                        };
+                        loop {
+                            let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                            if idx >= slots.len() {
+                                break;
+                            }
+                            let task = slots[idx].lock().ok().and_then(|mut g| g.take());
+                            if let Some(f) = task {
+                                f(&mut local);
+                            }
+                        }
+                        if let Ok(mut guard) = locals.lock() {
+                            guard.push(local);
+                        }
+                    });
+                }
+            });
+
+            if let Ok(results) = locals.into_inner() {
+                for local in results {
+                    report.merge(local);
+                }
+            }
+        }
+    }
+}
 
 impl AppCacheCleaner {
     pub fn new() -> Self {
@@ -19,73 +103,128 @@ impl AppCacheCleaner {
         env::var_os(var_name).map(PathBuf::from)
     }
 
-    /// Helper to clean standard Chromium/Electron/EBWebView cache directories inside a profile or root
+    fn collect_chromium_profile_dirs(profile_root: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(profile_root) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            if !is_plain_dir(&entry) {
+                continue;
+            }
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            if name.eq_ignore_ascii_case("Cache")
+                || name.eq_ignore_ascii_case("Code Cache")
+                || name.eq_ignore_ascii_case("GPUCache")
+                || name.eq_ignore_ascii_case("DawnGraphiteCache")
+                || name.eq_ignore_ascii_case("DawnWebGPUCache")
+            {
+                out.push(entry.path());
+            } else if name.eq_ignore_ascii_case("Service Worker") {
+                let sw = entry.path();
+                out.push(sw.join("CacheStorage"));
+                out.push(sw.join("ScriptCache"));
+            }
+        }
+    }
+
+    /// Helper to clean standard Chromium/Electron/EBWebView cache directories inside a profile or root.
+    /// Enumerates `root` once instead of probing every expected subdirectory individually.
     fn clean_chromium_cache_tree(
         root: &Path,
         mode: CleanMode,
         report: &mut ModuleReport,
         label: &str,
     ) {
-        if !root.exists() {
+        let Ok(entries) = fs::read_dir(root) else {
             return;
-        }
+        };
 
-        // Direct cache directories (used by Electron apps like Discord, Slack, Steam htmlcache, Epic webcache)
-        for sub in [
-            "Cache",
-            "Code Cache",
-            "GPUCache",
-            "DawnGraphiteCache",
-            "DawnWebGPUCache",
-            "GrShaderCache",
-            "ShaderCache",
-            "GraphiteDawnCache",
-            "Crashpad\\reports",
-            "BrowserMetrics",
-            "Service Worker\\CacheStorage",
-            "Service Worker\\ScriptCache",
-        ] {
-            let dir = root.join(sub);
-            if dir.exists() {
-                clean_directory_contents(&dir, true, true, &|_| true, mode, report, label);
+        let mut target_dirs = Vec::new();
+        for entry in entries.flatten() {
+            if !is_plain_dir(&entry) {
+                continue;
+            }
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+
+            if name.eq_ignore_ascii_case("Cache")
+                || name.eq_ignore_ascii_case("Code Cache")
+                || name.eq_ignore_ascii_case("GPUCache")
+                || name.eq_ignore_ascii_case("DawnGraphiteCache")
+                || name.eq_ignore_ascii_case("DawnWebGPUCache")
+                || name.eq_ignore_ascii_case("GrShaderCache")
+                || name.eq_ignore_ascii_case("ShaderCache")
+                || name.eq_ignore_ascii_case("GraphiteDawnCache")
+                || name.eq_ignore_ascii_case("BrowserMetrics")
+            {
+                target_dirs.push(entry.path());
+            } else if name.eq_ignore_ascii_case("Crashpad") {
+                target_dirs.push(entry.path().join("reports"));
+            } else if name.eq_ignore_ascii_case("Service Worker") {
+                let sw = entry.path();
+                target_dirs.push(sw.join("CacheStorage"));
+                target_dirs.push(sw.join("ScriptCache"));
+            } else if name.eq_ignore_ascii_case("Default")
+                || name.starts_with("WV2Profile_")
+                || name.starts_with("Profile ")
+            {
+                Self::collect_chromium_profile_dirs(&entry.path(), &mut target_dirs);
             }
         }
 
-        // Also check `Default` and `WV2Profile_*` subdirectories if this is an EBWebView root
-        if let Ok(entries) = fs::read_dir(root) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if !p.is_dir() {
-                    continue;
-                }
-                let Some(name) = p.file_name().and_then(|n| n.to_str()) else {
-                    continue;
-                };
-                if name.eq_ignore_ascii_case("Default")
-                    || name.starts_with("WV2Profile_")
-                    || name.starts_with("Profile ")
-                {
-                    for sub in [
-                        "Cache",
-                        "Code Cache",
-                        "GPUCache",
-                        "DawnGraphiteCache",
-                        "DawnWebGPUCache",
-                        "Service Worker\\CacheStorage",
-                        "Service Worker\\ScriptCache",
-                    ] {
-                        let dir = p.join(sub);
-                        if dir.exists() {
-                            clean_directory_contents(
-                                &dir,
-                                true,
-                                true,
-                                &|_| true,
-                                mode,
-                                report,
-                                label,
-                            );
-                        }
+        match target_dirs.len() {
+            0 => {}
+            1 => {
+                clean_directory_contents_parallel(
+                    &target_dirs[0],
+                    true,
+                    true,
+                    &|_| true,
+                    mode,
+                    report,
+                    label,
+                );
+            }
+            _ => {
+                let next_idx = AtomicUsize::new(0);
+                let worker_count = target_dirs.len().min(4);
+                let template = new_matching_report(report);
+                let locals = Mutex::new(Vec::with_capacity(worker_count));
+
+                std::thread::scope(|s| {
+                    for _ in 0..worker_count {
+                        s.spawn(|| {
+                            let mut local = new_matching_report(&template);
+                            loop {
+                                let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                                if idx >= target_dirs.len() {
+                                    break;
+                                }
+                                clean_directory_contents(
+                                    &target_dirs[idx],
+                                    true,
+                                    true,
+                                    &|_| true,
+                                    mode,
+                                    &mut local,
+                                    label,
+                                );
+                            }
+                            if let Ok(mut guard) = locals.lock() {
+                                guard.push(local);
+                            }
+                        });
+                    }
+                });
+
+                if let Ok(results) = locals.into_inner() {
+                    for local in results {
+                        report.merge(local);
                     }
                 }
             }
@@ -94,35 +233,42 @@ impl AppCacheCleaner {
 
     /// 1. Steam Client HTML Cache, HTTP Cache, Logs & Crash Dumps
     pub fn clean_steam_cache(&self, mode: CleanMode, report: &mut ModuleReport) {
-        if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
-            let steam_htmlcache = local_appdata.join("Steam").join("htmlcache");
-            Self::clean_chromium_cache_tree(
-                &steam_htmlcache,
-                mode,
-                report,
-                "Steam Client HTML & GPU Cache",
-            );
-        }
+        let local_htmlcache =
+            Self::get_env_path("LOCALAPPDATA").map(|p| p.join("Steam").join("htmlcache"));
 
         let prog_x86 = Self::get_env_path("ProgramFiles(x86)")
             .unwrap_or_else(|| PathBuf::from(r"C:\Program Files (x86)"));
         let steam_root = prog_x86.join("Steam");
-        if steam_root.exists() {
+        let steam_exists = steam_root.is_dir();
+
+        let mut tasks: Vec<AppTask> = Vec::new();
+        if let Some(steam_htmlcache) = local_htmlcache {
+            tasks.push(Box::new(move |r| {
+                Self::clean_chromium_cache_tree(
+                    &steam_htmlcache,
+                    mode,
+                    r,
+                    "Steam Client HTML & GPU Cache",
+                );
+            }));
+        }
+
+        if steam_exists {
             let http_cache = steam_root.join("appcache").join("httpcache");
-            if http_cache.exists() {
-                clean_directory_contents(
+            tasks.push(Box::new(move |r| {
+                clean_directory_contents_parallel(
                     &http_cache,
                     true,
                     true,
                     &|_| true,
                     mode,
-                    report,
+                    r,
                     "Steam AppCache HTTP Cache",
                 );
-            }
+            }));
 
             let steam_logs = steam_root.join("logs");
-            if steam_logs.exists() {
+            tasks.push(Box::new(move |r| {
                 clean_directory_contents(
                     &steam_logs,
                     true,
@@ -138,13 +284,13 @@ impl AppCacheCleaner {
                             .unwrap_or(false)
                     },
                     mode,
-                    report,
+                    r,
                     "Steam Diagnostic Logs",
                 );
-            }
+            }));
 
             let steam_dumps = steam_root.join("dumps");
-            if steam_dumps.exists() {
+            tasks.push(Box::new(move |r| {
                 clean_directory_contents(
                     &steam_dumps,
                     true,
@@ -156,179 +302,191 @@ impl AppCacheCleaner {
                             .unwrap_or(false)
                     },
                     mode,
-                    report,
+                    r,
                     "Steam Crash Dumps",
                 );
-            }
+            }));
         }
+
+        run_scoped_tasks(report, tasks);
     }
 
     /// 2. Epic Games Launcher Webcache, Logs & Crash Reports
     pub fn clean_epic_games_cache(&self, mode: CleanMode, report: &mut ModuleReport) {
-        if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
-            let epic_saved = local_appdata.join("EpicGamesLauncher").join("Saved");
-            if !epic_saved.exists() {
-                return;
-            }
+        let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") else {
+            return;
+        };
+        let epic_saved = local_appdata.join("EpicGamesLauncher").join("Saved");
+        let Ok(entries) = fs::read_dir(&epic_saved) else {
+            return;
+        };
 
-            if let Ok(entries) = fs::read_dir(&epic_saved) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if !path.is_dir() {
-                        continue;
-                    }
-                    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
-                        continue;
-                    };
-                    if name.to_ascii_lowercase().starts_with("webcache") {
-                        Self::clean_chromium_cache_tree(
-                            &path,
-                            mode,
-                            report,
-                            "Epic Games Launcher Webcache",
-                        );
-                    }
-                }
+        let mut tasks: Vec<AppTask> = Vec::new();
+        for entry in entries.flatten() {
+            if !is_plain_dir(&entry) {
+                continue;
             }
+            let file_name = entry.file_name();
+            let Some(name) = file_name.to_str() else {
+                continue;
+            };
+            let path = entry.path();
 
-            let epic_logs = epic_saved.join("Logs");
-            if epic_logs.exists() {
-                clean_directory_contents(
-                    &epic_logs,
-                    true,
-                    true,
-                    &|p| {
-                        p.extension()
-                            .and_then(|e| e.to_str())
-                            .map(|ext| {
-                                ext.eq_ignore_ascii_case("log")
-                                    || ext.eq_ignore_ascii_case("txt")
-                                    || ext.eq_ignore_ascii_case("bak")
-                            })
-                            .unwrap_or(false)
-                    },
-                    mode,
-                    report,
-                    "Epic Games Launcher Logs",
-                );
-            }
-
-            let epic_crashes = epic_saved.join("Crashes");
-            if epic_crashes.exists() {
-                clean_directory_contents(
-                    &epic_crashes,
-                    true,
-                    true,
-                    &|_| true,
-                    mode,
-                    report,
-                    "Epic Games Crash Reports",
-                );
+            if name.len() >= 8 && name[..8].eq_ignore_ascii_case("webcache") {
+                tasks.push(Box::new(move |r| {
+                    Self::clean_chromium_cache_tree(&path, mode, r, "Epic Games Launcher Webcache");
+                }));
+            } else if name.eq_ignore_ascii_case("Logs") {
+                tasks.push(Box::new(move |r| {
+                    clean_directory_contents(
+                        &path,
+                        true,
+                        true,
+                        &|p| {
+                            p.extension()
+                                .and_then(|e| e.to_str())
+                                .map(|ext| {
+                                    ext.eq_ignore_ascii_case("log")
+                                        || ext.eq_ignore_ascii_case("txt")
+                                        || ext.eq_ignore_ascii_case("bak")
+                                })
+                                .unwrap_or(false)
+                        },
+                        mode,
+                        r,
+                        "Epic Games Launcher Logs",
+                    );
+                }));
+            } else if name.eq_ignore_ascii_case("Crashes") {
+                tasks.push(Box::new(move |r| {
+                    clean_directory_contents(
+                        &path,
+                        true,
+                        true,
+                        &|_| true,
+                        mode,
+                        r,
+                        "Epic Games Crash Reports",
+                    );
+                }));
             }
         }
+
+        run_scoped_tasks(report, tasks);
     }
 
     /// 3. Zoom Logs & WebView2 Cache
     pub fn clean_zoom_cache(&self, mode: CleanMode, report: &mut ModuleReport) {
-        if let Some(appdata) = Self::get_env_path("APPDATA") {
-            let zoom_root = appdata.join("Zoom");
-            if !zoom_root.exists() {
-                return;
-            }
+        let Some(appdata) = Self::get_env_path("APPDATA") else {
+            return;
+        };
+        let zoom_root = appdata.join("Zoom");
+        if !zoom_root.is_dir() {
+            return;
+        }
 
-            let zoom_logs = zoom_root.join("logs");
-            if zoom_logs.exists() {
-                clean_directory_contents(
-                    &zoom_logs,
-                    true,
-                    true,
-                    &|_| true,
-                    mode,
-                    report,
-                    "Zoom Diagnostic Logs & Crash Dumps",
-                );
-            }
+        let mut tasks: Vec<AppTask> = Vec::new();
+        let zoom_logs = zoom_root.join("logs");
+        tasks.push(Box::new(move |r| {
+            clean_directory_contents(
+                &zoom_logs,
+                true,
+                true,
+                &|_| true,
+                mode,
+                r,
+                "Zoom Diagnostic Logs & Crash Dumps",
+            );
+        }));
 
-            let webview_x64 = zoom_root.join("data").join("WebviewCacheX64");
-            if webview_x64.exists()
-                && let Ok(entries) = fs::read_dir(&webview_x64)
-            {
-                for entry in entries.flatten() {
-                    let account_dir = entry.path();
-                    if account_dir.is_dir() {
-                        let ebwebview = account_dir.join("EBWebView");
-                        if ebwebview.exists() {
-                            Self::clean_chromium_cache_tree(
-                                &ebwebview,
-                                mode,
-                                report,
-                                "Zoom WebView2 Cache",
-                            );
-                        }
-                    }
+        let webview_x64 = zoom_root.join("data").join("WebviewCacheX64");
+        if let Ok(entries) = fs::read_dir(&webview_x64) {
+            for entry in entries.flatten() {
+                if is_plain_dir(&entry) {
+                    let ebwebview = entry.path().join("EBWebView");
+                    tasks.push(Box::new(move |r| {
+                        Self::clean_chromium_cache_tree(
+                            &ebwebview,
+                            mode,
+                            r,
+                            "Zoom WebView2 Cache",
+                        );
+                    }));
                 }
             }
         }
+
+        run_scoped_tasks(report, tasks);
     }
 
     /// 4. Microsoft OneDrive & Office Telemetry / WebService Cache
     pub fn clean_onedrive_office_logs(&self, mode: CleanMode, report: &mut ModuleReport) {
-        if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
-            let ms_root = local_appdata.join("Microsoft");
-            for onedrive_sub in ["OneDrive\\logs", "OneDrive\\setup\\logs"] {
-                let dir = ms_root.join(onedrive_sub);
-                if dir.exists() {
-                    clean_directory_contents(
-                        &dir,
-                        true,
-                        true,
-                        &|_| true,
-                        mode,
-                        report,
-                        "Microsoft OneDrive Diagnostic Logs",
-                    );
-                }
-            }
-
-            for office_sub in [
-                "Office\\16.0\\Wef",
-                "Office\\16.0\\WebServiceCache\\AllUsers",
-            ] {
-                let dir = ms_root.join(office_sub);
-                if dir.exists() {
-                    clean_directory_contents(
-                        &dir,
-                        true,
-                        true,
-                        &|_| true,
-                        mode,
-                        report,
-                        "Microsoft Office Web Extension & Service Cache",
-                    );
-                }
-            }
+        let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") else {
+            return;
+        };
+        let ms_root = local_appdata.join("Microsoft");
+        if !ms_root.is_dir() {
+            return;
         }
+
+        let mut tasks: Vec<AppTask> = Vec::new();
+        for onedrive_sub in ["OneDrive\\logs", "OneDrive\\setup\\logs"] {
+            let dir = ms_root.join(onedrive_sub);
+            tasks.push(Box::new(move |r| {
+                clean_directory_contents(
+                    &dir,
+                    true,
+                    true,
+                    &|_| true,
+                    mode,
+                    r,
+                    "Microsoft OneDrive Diagnostic Logs",
+                );
+            }));
+        }
+
+        for office_sub in [
+            "Office\\16.0\\Wef",
+            "Office\\16.0\\WebServiceCache\\AllUsers",
+        ] {
+            let dir = ms_root.join(office_sub);
+            tasks.push(Box::new(move |r| {
+                clean_directory_contents(
+                    &dir,
+                    true,
+                    true,
+                    &|_| true,
+                    mode,
+                    r,
+                    "Microsoft Office Web Extension & Service Cache",
+                );
+            }));
+        }
+
+        run_scoped_tasks(report, tasks);
     }
 
     /// 5. Discord Desktop Client Cache
     pub fn clean_discord_cache(&self, mode: CleanMode, report: &mut ModuleReport) {
-        if let Some(appdata) = Self::get_env_path("APPDATA") {
-            for variant in ["discord", "discordptb", "discordcanary"] {
-                let discord_dir = appdata.join(variant);
-                if discord_dir.exists() {
-                    Self::clean_chromium_cache_tree(
-                        &discord_dir,
-                        mode,
-                        report,
-                        "Discord Client Cache",
-                    );
-                }
+        let Some(appdata) = Self::get_env_path("APPDATA") else {
+            return;
+        };
+        let mut tasks: Vec<AppTask> = Vec::new();
+        for variant in ["discord", "discordptb", "discordcanary"] {
+            let discord_dir = appdata.join(variant);
+            if discord_dir.is_dir() {
+                tasks.push(Box::new(move |r| {
+                    Self::clean_chromium_cache_tree(&discord_dir, mode, r, "Discord Client Cache");
+                }));
             }
         }
+        run_scoped_tasks(report, tasks);
     }
 
     /// 6. Microsoft Teams (New & Classic) and Slack Cache
     pub fn clean_teams_slack_cache(&self, mode: CleanMode, report: &mut ModuleReport) {
+        let mut tasks: Vec<AppTask> = Vec::new();
+
         if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
             let new_teams_eb = local_appdata
                 .join("Packages")
@@ -337,141 +495,163 @@ impl AppCacheCleaner {
                 .join("Microsoft")
                 .join("MSTeams")
                 .join("EBWebView");
-            if new_teams_eb.exists() {
-                Self::clean_chromium_cache_tree(
-                    &new_teams_eb,
-                    mode,
-                    report,
-                    "Microsoft Teams (New) WebView Cache",
-                );
+            if new_teams_eb.is_dir() {
+                tasks.push(Box::new(move |r| {
+                    Self::clean_chromium_cache_tree(
+                        &new_teams_eb,
+                        mode,
+                        r,
+                        "Microsoft Teams (New) WebView Cache",
+                    );
+                }));
             }
         }
 
         if let Some(appdata) = Self::get_env_path("APPDATA") {
             let classic_teams = appdata.join("Microsoft").join("Teams");
-            if classic_teams.exists() {
-                Self::clean_chromium_cache_tree(
-                    &classic_teams,
-                    mode,
-                    report,
-                    "Microsoft Teams (Classic) Cache",
-                );
+            if classic_teams.is_dir() {
+                tasks.push(Box::new(move |r| {
+                    Self::clean_chromium_cache_tree(
+                        &classic_teams,
+                        mode,
+                        r,
+                        "Microsoft Teams (Classic) Cache",
+                    );
+                }));
             }
 
             let slack_dir = appdata.join("Slack");
-            if slack_dir.exists() {
-                Self::clean_chromium_cache_tree(&slack_dir, mode, report, "Slack Client Cache");
+            if slack_dir.is_dir() {
                 let slack_logs = slack_dir.join("logs");
-                if slack_logs.exists() {
+                tasks.push(Box::new(move |r| {
+                    Self::clean_chromium_cache_tree(&slack_dir, mode, r, "Slack Client Cache");
                     clean_directory_contents(
                         &slack_logs,
                         true,
                         true,
                         &|_| true,
                         mode,
-                        report,
+                        r,
                         "Slack Client Logs",
                     );
-                }
+                }));
             }
         }
+
+        run_scoped_tasks(report, tasks);
     }
 
     /// 7. Spotify Audio Data & Embedded Browser Cache
     pub fn clean_spotify_cache(&self, mode: CleanMode, report: &mut ModuleReport) {
-        if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
-            let spotify_root = local_appdata.join("Spotify");
-            if spotify_root.exists() {
-                let data_dir = spotify_root.join("Data");
-                if data_dir.exists() {
-                    clean_directory_contents(
-                        &data_dir,
-                        true,
-                        true,
-                        &|_| true,
-                        mode,
-                        report,
-                        "Spotify Audio Stream Cache",
-                    );
-                }
-                let browser_dir = spotify_root.join("Browser");
-                if browser_dir.exists() {
-                    Self::clean_chromium_cache_tree(
-                        &browser_dir,
-                        mode,
-                        report,
-                        "Spotify Embedded Browser Cache",
-                    );
-                }
-            }
+        let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") else {
+            return;
+        };
 
-            let store_spotify = local_appdata
-                .join("Packages")
-                .join("SpotifyAB.SpotifyMusic_zpdnekdrzrea0")
-                .join("LocalCache")
-                .join("Spotify");
-            if store_spotify.exists() {
-                let data_dir = store_spotify.join("Data");
-                if data_dir.exists() {
-                    clean_directory_contents(
-                        &data_dir,
-                        true,
-                        true,
-                        &|_| true,
-                        mode,
-                        report,
-                        "Spotify (Store) Audio Stream Cache",
-                    );
-                }
-                let browser_dir = store_spotify.join("Browser");
-                if browser_dir.exists() {
-                    Self::clean_chromium_cache_tree(
-                        &browser_dir,
-                        mode,
-                        report,
-                        "Spotify (Store) Browser Cache",
-                    );
-                }
-            }
+        let mut tasks: Vec<AppTask> = Vec::new();
+
+        let spotify_root = local_appdata.join("Spotify");
+        if spotify_root.is_dir() {
+            let data_dir = spotify_root.join("Data");
+            tasks.push(Box::new(move |r| {
+                clean_directory_contents_parallel(
+                    &data_dir,
+                    true,
+                    true,
+                    &|_| true,
+                    mode,
+                    r,
+                    "Spotify Audio Stream Cache",
+                );
+            }));
+            let browser_dir = spotify_root.join("Browser");
+            tasks.push(Box::new(move |r| {
+                Self::clean_chromium_cache_tree(
+                    &browser_dir,
+                    mode,
+                    r,
+                    "Spotify Embedded Browser Cache",
+                );
+            }));
         }
+
+        let store_spotify = local_appdata
+            .join("Packages")
+            .join("SpotifyAB.SpotifyMusic_zpdnekdrzrea0")
+            .join("LocalCache")
+            .join("Spotify");
+        if store_spotify.is_dir() {
+            let data_dir = store_spotify.join("Data");
+            tasks.push(Box::new(move |r| {
+                clean_directory_contents_parallel(
+                    &data_dir,
+                    true,
+                    true,
+                    &|_| true,
+                    mode,
+                    r,
+                    "Spotify (Store) Audio Stream Cache",
+                );
+            }));
+            let browser_dir = store_spotify.join("Browser");
+            tasks.push(Box::new(move |r| {
+                Self::clean_chromium_cache_tree(
+                    &browser_dir,
+                    mode,
+                    r,
+                    "Spotify (Store) Browser Cache",
+                );
+            }));
+        }
+
+        run_scoped_tasks(report, tasks);
     }
 
     /// 8. Windows Widgets (WebExperience) & Microsoft Store Cache
     pub fn clean_windows_widgets_store(&self, mode: CleanMode, report: &mut ModuleReport) {
-        if let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") {
-            let pkgs = local_appdata.join("Packages");
+        let Some(local_appdata) = Self::get_env_path("LOCALAPPDATA") else {
+            return;
+        };
+        let pkgs = local_appdata.join("Packages");
+        if !pkgs.is_dir() {
+            return;
+        }
 
-            let widgets_eb = pkgs
-                .join("MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy")
-                .join("LocalState")
-                .join("EBWebView");
-            if widgets_eb.exists() {
+        let mut tasks: Vec<AppTask> = Vec::new();
+
+        let widgets_eb = pkgs
+            .join("MicrosoftWindows.Client.WebExperience_cw5n1h2txyewy")
+            .join("LocalState")
+            .join("EBWebView");
+        if widgets_eb.is_dir() {
+            tasks.push(Box::new(move |r| {
                 Self::clean_chromium_cache_tree(
                     &widgets_eb,
                     mode,
-                    report,
+                    r,
                     "Windows Widgets WebExperience Cache",
                 );
-            }
+            }));
+        }
 
-            let store_pkg = pkgs.join("Microsoft.WindowsStore_8wekyb3d8bbwe");
-            if store_pkg.exists() {
-                for sub in ["LocalCache", "TempState"] {
-                    let dir = store_pkg.join(sub);
-                    if dir.exists() {
-                        clean_directory_contents(
-                            &dir,
-                            true,
-                            true,
-                            &|_| true,
-                            mode,
-                            report,
-                            "Microsoft Store Cache",
-                        );
-                    }
-                }
+        let store_pkg = pkgs.join("Microsoft.WindowsStore_8wekyb3d8bbwe");
+        if store_pkg.is_dir() {
+            for sub in ["LocalCache", "TempState"] {
+                let dir = store_pkg.join(sub);
+                tasks.push(Box::new(move |r| {
+                    clean_directory_contents_parallel(
+                        &dir,
+                        true,
+                        true,
+                        &|_| true,
+                        mode,
+                        r,
+                        "Microsoft Store Cache",
+                    );
+                }));
             }
         }
+
+        run_scoped_tasks(report, tasks);
     }
 
     pub fn clean_target(
@@ -543,41 +723,54 @@ impl CleanerModule for AppCacheCleaner {
         let mut report = ModuleReport::new(self.name());
         let start_time = Instant::now();
 
-        let tasks = [
-            "Steam Client HTML, HTTP Cache & Logs",
-            "Epic Games Launcher Webcache & Logs",
-            "Zoom Diagnostic Logs & WebView2 Cache",
-            "OneDrive & Office Telemetry / WebService Cache",
-            "Discord Desktop Client Cache",
-            "Microsoft Teams & Slack Client Cache",
-            "Spotify Audio Stream & Browser Cache",
-            "Windows Widgets & Microsoft Store Cache",
+        let targets = [
+            ("app_steam_cache", "Steam Client HTML, HTTP Cache & Logs"),
+            ("app_epic_games_cache", "Epic Games Launcher Webcache & Logs"),
+            ("app_zoom_cache", "Zoom Diagnostic Logs & WebView2 Cache"),
+            (
+                "app_onedrive_office_logs",
+                "OneDrive & Office Telemetry / WebService Cache",
+            ),
+            ("app_discord_cache", "Discord Desktop Client Cache"),
+            ("app_teams_slack_cache", "Microsoft Teams & Slack Client Cache"),
+            ("app_spotify_cache", "Spotify Audio Stream & Browser Cache"),
+            (
+                "app_windows_widgets_store",
+                "Windows Widgets & Microsoft Store Cache",
+            ),
         ];
-        let total = tasks.len();
+        let total = targets.len();
+        let next_idx = AtomicUsize::new(0);
+        let done_count = AtomicUsize::new(0);
+        let locals = Mutex::new(Vec::with_capacity(total));
+        let mod_name = self.name();
 
-        render_progress(tasks[0], 1, total);
-        self.clean_steam_cache(mode, &mut report);
+        std::thread::scope(|s| {
+            for _ in 0..total.min(8) {
+                s.spawn(|| {
+                    let mut local = ModuleReport::new(mod_name);
+                    loop {
+                        let idx = next_idx.fetch_add(1, Ordering::Relaxed);
+                        if idx >= total {
+                            break;
+                        }
+                        let (tid, label) = targets[idx];
+                        self.clean_target(tid, mode, &mut local);
+                        let completed = done_count.fetch_add(1, Ordering::Relaxed) + 1;
+                        render_progress(label, completed, total);
+                    }
+                    if let Ok(mut guard) = locals.lock() {
+                        guard.push(local);
+                    }
+                });
+            }
+        });
 
-        render_progress(tasks[1], 2, total);
-        self.clean_epic_games_cache(mode, &mut report);
-
-        render_progress(tasks[2], 3, total);
-        self.clean_zoom_cache(mode, &mut report);
-
-        render_progress(tasks[3], 4, total);
-        self.clean_onedrive_office_logs(mode, &mut report);
-
-        render_progress(tasks[4], 5, total);
-        self.clean_discord_cache(mode, &mut report);
-
-        render_progress(tasks[5], 6, total);
-        self.clean_teams_slack_cache(mode, &mut report);
-
-        render_progress(tasks[6], 7, total);
-        self.clean_spotify_cache(mode, &mut report);
-
-        render_progress(tasks[7], 8, total);
-        self.clean_windows_widgets_store(mode, &mut report);
+        if let Ok(results) = locals.into_inner() {
+            for local in results {
+                report.merge(local);
+            }
+        }
 
         report.duration_ms = start_time.elapsed().as_millis();
         report

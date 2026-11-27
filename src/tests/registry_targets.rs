@@ -180,3 +180,64 @@ fn registry_targets_scan_and_purge_broken_keys_while_preserving_valid_keys() {
         "Valid Startup Run entry should be preserved"
     );
 }
+
+#[test]
+fn registry_parallel_batch_and_mui_dedup_work_accurately() {
+    use crate::modules::CleanerModule;
+
+    let prefix = format!(r"Software\OpenCleanerTestBatch_{}", std::process::id());
+    let _guard = RegistrySandboxGuard {
+        prefix: prefix.clone(),
+    };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let _ = hkcu.delete_subkey_all(&prefix);
+
+    let valid_exe = r"C:\Windows\System32\cmd.exe";
+
+    // Seed > 32 unique missing paths in MuiCache (each with FriendlyAppName + ApplicationCompany)
+    // plus unquoted Startup path with spaces to test parallel batch + zero-alloc path extraction.
+    let (mui_key, _) = hkcu
+        .create_subkey(format!(
+            r"{prefix}\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache"
+        ))
+        .expect("create MuiCache");
+
+    for i in 0..40 {
+        let missing = format!(r"C:\__open_cleaner_batch_missing_{i}__\app_{i}.exe");
+        mui_key
+            .set_value(format!("{missing}.FriendlyAppName"), &"Missing")
+            .expect("set FriendlyAppName");
+        mui_key
+            .set_value(format!("{missing}.ApplicationCompany"), &"Missing Corp")
+            .expect("set ApplicationCompany");
+    }
+    mui_key
+        .set_value(format!("{valid_exe}.FriendlyAppName"), &"Command Prompt")
+        .expect("set valid MuiCache");
+    drop(mui_key);
+
+    let (run_key, _) = hkcu
+        .create_subkey(format!(
+            r"{prefix}\Software\Microsoft\Windows\CurrentVersion\Run"
+        ))
+        .expect("create Run");
+    run_key
+        .set_value(
+            "UnquotedSpaced",
+            &r"C:\__open_cleaner_nonexistent_dir_999__\My App\launcher.exe --silent",
+        )
+        .expect("set unquoted spaced Run");
+    drop(run_key);
+
+    let analyzer = RegistryAnalyzer::with_prefix(&prefix);
+    let dry = analyzer.execute(CleanMode::DryRun);
+    assert_eq!(dry.items_scanned, 81);
+    assert_eq!(dry.items_cleaned, 0);
+
+    let clean = analyzer.execute(CleanMode::Standard);
+    assert_eq!(clean.items_cleaned, 81);
+    assert_eq!(clean.items_failed, 0);
+
+    let post = analyzer.execute(CleanMode::DryRun);
+    assert_eq!(post.items_scanned, 0);
+}

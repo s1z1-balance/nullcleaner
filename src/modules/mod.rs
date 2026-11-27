@@ -19,42 +19,58 @@ pub trait CleanerModule {
     fn execute(&self, mode: CleanMode) -> ModuleReport;
 }
 
-pub fn try_execute_target(target_id: &str, mode: CleanMode) -> Option<ModuleReport> {
-    let mut report = ModuleReport::new(target_id);
+pub fn try_execute_target_with_report(
+    target_id: &str,
+    mode: CleanMode,
+    report: &mut ModuleReport,
+) -> bool {
     let fs = filesystem::FileSystemCleaner::new();
-    if fs.clean_target(target_id, mode, &mut report) {
-        return Some(report);
+    if fs.clean_target(target_id, mode, report) {
+        return true;
     }
     let br = browser::BrowserPrivacyEraser::new();
-    if br.clean_target(target_id, mode, &mut report) {
-        return Some(report);
+    if br.clean_target(target_id, mode, report) {
+        return true;
     }
     let priv_cleaner = privacy::PrivacyCleaner::new();
-    if priv_cleaner.clean_target(target_id, mode, &mut report) {
-        return Some(report);
+    if priv_cleaner.clean_target(target_id, mode, report) {
+        return true;
     }
     let gfx = graphics::GraphicsCleaner::new();
-    if gfx.clean_target(target_id, mode, &mut report) {
-        return Some(report);
+    if gfx.clean_target(target_id, mode, report) {
+        return true;
     }
     let app_cleaner = apps::AppCacheCleaner::new();
-    if app_cleaner.clean_target(target_id, mode, &mut report) {
-        return Some(report);
+    if app_cleaner.clean_target(target_id, mode, report) {
+        return true;
     }
     let dev_cleaner = devtools::DevToolsCleaner::new();
-    if dev_cleaner.clean_target(target_id, mode, &mut report) {
-        return Some(report);
+    if dev_cleaner.clean_target(target_id, mode, report) {
+        return true;
     }
     let reg = registry::RegistryAnalyzer::new();
-    if reg.clean_target(target_id, mode, &mut report) {
-        return Some(report);
+    if reg.clean_target(target_id, mode, report) {
+        return true;
     }
-    if rules::execute_target(target_id, mode, &mut report) {
-        return Some(report);
+    rules::execute_target(target_id, mode, report)
+}
+
+pub fn try_execute_target(target_id: &str, mode: CleanMode) -> Option<ModuleReport> {
+    let mut report = ModuleReport::new(target_id);
+    if try_execute_target_with_report(target_id, mode, &mut report) {
+        Some(report)
+    } else {
+        None
     }
-    None
 }
 
 pub fn execute_target(target_id: &str, mode: CleanMode) -> ModuleReport {
     try_execute_target(target_id, mode).unwrap_or_else(|| ModuleReport::new(target_id))
+}
+
+/// Executes a single cleanup target without retaining per-item `details` entries.
+pub fn execute_target_summary(target_id: &str, mode: CleanMode) -> ModuleReport {
+    let mut report = ModuleReport::summary_only(target_id);
+    let _ = try_execute_target_with_report(target_id, mode, &mut report);
+    report
 }
