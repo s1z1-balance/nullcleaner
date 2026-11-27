@@ -100,10 +100,27 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
             });
             ui.add_space(8.0);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let chk_label = RichText::new("Best-effort zero-overwrite")
-                    .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
-                    .color(if *secure_wipe { t.accent_ink } else { t.muted });
-                ui.checkbox(secure_wipe, chk_label);
+                ui.scope(|ui| {
+                    ui.spacing_mut().icon_width = 16.0;
+                    ui.spacing_mut().icon_spacing = 8.0;
+                    let checked = *secure_wipe;
+                    let widgets = &mut ui.visuals_mut().widgets;
+                    for visual in [
+                        &mut widgets.inactive,
+                        &mut widgets.hovered,
+                        &mut widgets.active,
+                    ] {
+                        visual.corner_radius = CornerRadius::same(3);
+                        visual.bg_fill = if checked { t.invert_bg } else { t.bg };
+                        visual.bg_stroke = egui::Stroke::new(1.0_f32, t.line_strong);
+                        visual.fg_stroke = egui::Stroke::new(1.5_f32, if checked { t.invert_fg } else { t.ink });
+                    }
+                    let label = RichText::new("Zero overwrite (best effort)")
+                        .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
+                        .color(t.ink);
+                    ui.checkbox(secure_wipe, label)
+                        .on_hover_text("Attempt to overwrite file contents with zeros before deletion");
+                });
             });
         });
     });
