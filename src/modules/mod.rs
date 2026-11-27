@@ -6,6 +6,7 @@ pub mod graphics;
 pub mod privacy;
 pub mod registry;
 pub mod rules;
+pub mod startup;
 
 use crate::core::{CleanMode, ModuleReport};
 

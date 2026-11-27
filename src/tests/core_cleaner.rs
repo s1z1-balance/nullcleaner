@@ -41,3 +41,67 @@ fn secure_zero_wipes_and_removes_file() {
     ));
     assert!(!path.exists());
 }
+
+#[test]
+fn clean_options_respect_exclusions_and_min_age_and_serialize_json() {
+    use crate::core::cleaner::{CleanOptions, clean_directory_contents_with_options};
+    use crate::core::{ModuleReport, SuiteReport};
+
+    let root = std::env::temp_dir().join(format!("open-cleaner-opts-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    fs::create_dir_all(root.join("keep_me")).expect("create excluded dir");
+    fs::create_dir_all(root.join("purge_me")).expect("create normal dir");
+    let kept = root.join("keep_me/secret.tmp");
+    let purged = root.join("purge_me/old.tmp");
+    fs::write(&kept, b"keep").expect("write kept");
+    fs::write(&purged, b"purge").expect("write purged");
+
+    // 1. min_age_days = 1 must skip newly created files
+    let age_opts = CleanOptions {
+        min_age_days: Some(1),
+        exclusions: Vec::new(),
+        schedule_locked_on_reboot: false,
+    };
+    let mut age_report = ModuleReport::new("age_test");
+    clean_directory_contents_with_options(
+        &root,
+        true,
+        true,
+        &|_| true,
+        CleanMode::Standard,
+        &age_opts,
+        &mut age_report,
+        "TTL test",
+    );
+    assert_eq!(age_report.items_cleaned, 0);
+    assert!(kept.exists() && purged.exists());
+
+    // 2. exclusions must preserve matching directory while cleaning the rest
+    let excl_opts = CleanOptions {
+        min_age_days: None,
+        exclusions: vec!["keep_me".to_string()],
+        schedule_locked_on_reboot: false,
+    };
+    let mut excl_report = ModuleReport::new("excl_test");
+    clean_directory_contents_with_options(
+        &root,
+        true,
+        true,
+        &|_| true,
+        CleanMode::Standard,
+        &excl_opts,
+        &mut excl_report,
+        "Exclusion test",
+    );
+    assert_eq!(excl_report.items_cleaned, 1);
+    assert!(kept.exists());
+    assert!(!purged.exists());
+
+    // 3. SuiteReport serializes cleanly to JSON
+    let mut suite = SuiteReport::default();
+    suite.add_report(excl_report);
+    let json = serde_json::to_string(&suite).expect("serialize SuiteReport");
+    assert!(json.contains("\"total_cleaned\":1"));
+
+    let _ = fs::remove_dir_all(&root);
+}

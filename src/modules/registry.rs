@@ -1,10 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::env;
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Instant;
-use winreg::RegKey;
-use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use winreg::enums::{
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WRITE, REG_DWORD,
+    REG_EXPAND_SZ, REG_SZ,
+};
+use winreg::{RegKey, RegValue};
 
 use super::CleanerModule;
 use crate::core::ui::render_progress;
@@ -39,6 +45,151 @@ impl DriveCache {
         }
         false
     }
+}
+
+/// Collects deleted registry entries and exports a valid Windows `.reg` v5.00 backup file.
+#[derive(Default)]
+pub struct RegistryBackup {
+    sections: BTreeMap<String, Vec<(String, RegValue<'static>)>>,
+}
+
+impl RegistryBackup {
+    pub fn is_empty(&self) -> bool {
+        self.sections.is_empty()
+    }
+
+    pub fn record_value(&mut self, full_key_path: &str, value_name: &str, value: RegValue<'_>) {
+        let owned = RegValue {
+            bytes: std::borrow::Cow::Owned(value.bytes.into_owned()),
+            vtype: value.vtype,
+        };
+        self.sections
+            .entry(full_key_path.to_string())
+            .or_default()
+            .push((value_name.to_string(), owned));
+    }
+
+    pub fn record_subkey(&mut self, full_key_path: &str, key: &RegKey) {
+        let mut owned_vals = Vec::new();
+        for (name, val) in key.enum_values().filter_map(|v| v.ok()) {
+            let owned = RegValue {
+                bytes: std::borrow::Cow::Owned(val.bytes.into_owned()),
+                vtype: val.vtype,
+            };
+            owned_vals.push((name, owned));
+        }
+        self.sections
+            .entry(full_key_path.to_string())
+            .or_default()
+            .extend(owned_vals);
+        if let Ok(subkeys) = key.enum_keys().collect::<Result<Vec<_>, _>>() {
+            for sub_name in subkeys {
+                if let Ok(sub) = key.open_subkey_with_flags(&sub_name, KEY_READ) {
+                    self.record_subkey(&format!(r"{full_key_path}\{sub_name}"), &sub);
+                }
+            }
+        }
+    }
+
+    pub fn to_reg_string(&self) -> String {
+        let mut out = String::from("Windows Registry Editor Version 5.00\r\n\r\n");
+        for (section, values) in &self.sections {
+            out.push('[');
+            out.push_str(section);
+            out.push_str("]\r\n");
+            for (name, val) in values {
+                if name.is_empty() {
+                    out.push('@');
+                } else {
+                    out.push('"');
+                    out.push_str(&escape_reg_string(name));
+                    out.push('"');
+                }
+                out.push('=');
+                out.push_str(&format_reg_value(val));
+                out.push_str("\r\n");
+            }
+            out.push_str("\r\n");
+        }
+        out
+    }
+
+    pub fn write_to_dir(&self, dir: &Path) -> io::Result<Option<PathBuf>> {
+        if self.is_empty() {
+            return Ok(None);
+        }
+        static BACKUP_SEQ: AtomicUsize = AtomicUsize::new(0);
+        fs::create_dir_all(dir)?;
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let seq = BACKUP_SEQ.fetch_add(1, Ordering::Relaxed);
+        let file_path = dir.join(format!(
+            "registry_backup_{stamp}_{}_{seq}.reg",
+            std::process::id()
+        ));
+        fs::write(&file_path, self.to_reg_string())?;
+        Ok(Some(file_path))
+    }
+}
+
+fn escape_reg_string(input: &str) -> String {
+    let mut escaped = String::with_capacity(input.len());
+    for ch in input.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            c => escaped.push(c),
+        }
+    }
+    escaped
+}
+
+fn format_reg_value(val: &RegValue) -> String {
+    match val.vtype {
+        REG_SZ => {
+            let text = val.to_string();
+            format!("\"{}\"", escape_reg_string(&text))
+        }
+        REG_DWORD if val.bytes.len() >= 4 => {
+            let num = u32::from_le_bytes([val.bytes[0], val.bytes[1], val.bytes[2], val.bytes[3]]);
+            format!("dword:{num:08x}")
+        }
+        REG_EXPAND_SZ => {
+            let hex = val
+                .bytes
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("hex(2):{hex}")
+        }
+        _ => {
+            let hex = val
+                .bytes
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join(",");
+            format!("hex:{hex}")
+        }
+    }
+}
+
+pub fn default_registry_backup_dir() -> Option<PathBuf> {
+    env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .map(|p| p.join("open-cleaner").join("backups"))
+}
+
+fn is_elevated() -> bool {
+    let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+    hklm.open_subkey_with_flags(
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion",
+        KEY_SET_VALUE,
+    )
+    .is_ok()
 }
 
 fn ends_with_exe_or_dll(s: &str) -> bool {
@@ -78,24 +229,40 @@ fn check_paths_missing(paths: &[String]) -> Vec<bool> {
 
 pub struct RegistryAnalyzer {
     root_prefix: Option<String>,
+    backup_dir: Option<PathBuf>,
 }
 
 impl RegistryAnalyzer {
     pub fn new() -> Self {
-        Self { root_prefix: None }
+        Self {
+            root_prefix: None,
+            backup_dir: None,
+        }
     }
 
     #[allow(dead_code)]
     pub fn with_prefix(prefix: impl Into<String>) -> Self {
         Self {
             root_prefix: Some(prefix.into()),
+            backup_dir: None,
         }
+    }
+
+    pub fn with_backup_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.backup_dir = Some(dir.into());
+        self
     }
 
     fn key_path(&self, rel: &str) -> String {
         match &self.root_prefix {
             Some(prefix) => format!(r"{prefix}\{rel}"),
             None => rel.to_string(),
+        }
+    }
+
+    fn flush_backup(&self, backup: &RegistryBackup) {
+        if let Some(dir) = &self.backup_dir {
+            let _ = backup.write_to_dir(dir);
         }
     }
 
@@ -175,11 +342,31 @@ impl RegistryAnalyzer {
 
     /// 1. Audits App Paths in HKCU for uninstalled executables
     pub fn audit_app_paths(&self, mode: CleanMode, report: &mut ModuleReport) {
-        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        let app_paths_subkey =
-            self.key_path(r"Software\Microsoft\Windows\CurrentVersion\App Paths");
-        let app_paths_key = match hkcu.open_subkey_with_flags(
-            &app_paths_subkey,
+        let mut backup = self.backup_dir.as_ref().map(|_| RegistryBackup::default());
+        self.audit_app_paths_inner(
+            &RegKey::predef(HKEY_CURRENT_USER),
+            "HKEY_CURRENT_USER",
+            &self.key_path(r"Software\Microsoft\Windows\CurrentVersion\App Paths"),
+            mode,
+            report,
+            backup.as_mut(),
+        );
+        if let Some(ref b) = backup {
+            self.flush_backup(b);
+        }
+    }
+
+    fn audit_app_paths_inner(
+        &self,
+        root: &RegKey,
+        hive_name: &str,
+        app_paths_subkey: &str,
+        mode: CleanMode,
+        report: &mut ModuleReport,
+        mut backup: Option<&mut RegistryBackup>,
+    ) {
+        let app_paths_key = match root.open_subkey_with_flags(
+            app_paths_subkey,
             KEY_READ | if !mode.is_dry_run() { KEY_WRITE } else { 0 },
         ) {
             Ok(k) => k,
@@ -191,13 +378,14 @@ impl RegistryAnalyzer {
         let subkeys: Vec<String> = app_paths_key.enum_keys().filter_map(|k| k.ok()).collect();
 
         for subkey_name in subkeys {
-            let default_val = app_paths_key
-                .open_subkey_with_flags(&subkey_name, KEY_READ)
-                .ok()
-                .and_then(|sub| sub.get_value::<String, _>("").ok());
+            let Ok(sub) = app_paths_key.open_subkey_with_flags(&subkey_name, KEY_READ) else {
+                continue;
+            };
+            let Some(default_val) = sub.get_value::<String, _>("").ok() else {
+                continue;
+            };
 
-            if let Some(default_val) = default_val
-                && let Some(exe_path) = Self::extract_file_path(&default_val)
+            if let Some(exe_path) = Self::extract_file_path(&default_val)
                 && drive_cache.is_present(&exe_path)
             {
                 let key_lower = exe_path.to_string_lossy().to_ascii_lowercase();
@@ -212,6 +400,10 @@ impl RegistryAnalyzer {
                     if mode.is_dry_run() {
                         report.record_scanned(PathBuf::from(&default_val), 1, desc);
                     } else {
+                        if let Some(ref mut b) = backup {
+                            b.record_subkey(&format!(r"{hive_name}\{app_paths_subkey}\{subkey_name}"), &sub);
+                        }
+                        drop(sub);
                         match app_paths_key.delete_subkey_all(&subkey_name) {
                             Ok(()) => report.record_cleaned(PathBuf::from(&default_val), 1, desc),
                             Err(error) => report.record_failed(
@@ -245,9 +437,9 @@ impl RegistryAnalyzer {
         let mut drive_cache = DriveCache::default();
         let mut unique_index: HashMap<String, usize> = HashMap::new();
         let mut unique_paths: Vec<String> = Vec::new();
-        let mut candidates: Vec<(String, usize)> = Vec::new();
+        let mut candidates: Vec<(String, RegValue, usize)> = Vec::new();
 
-        for (name, _) in mui_key.enum_values().filter_map(|v| v.ok()) {
+        for (name, val) in mui_key.enum_values().filter_map(|v| v.ok()) {
             let clean_name = if let Some(idx) = name.find(".ApplicationCompany") {
                 &name[..idx]
             } else if let Some(idx) = name.find(".FriendlyAppName") {
@@ -274,7 +466,7 @@ impl RegistryAnalyzer {
                     idx
                 }
             };
-            candidates.push((name, path_idx));
+            candidates.push((name, val, path_idx));
         }
 
         if candidates.is_empty() {
@@ -282,8 +474,14 @@ impl RegistryAnalyzer {
         }
 
         let missing = check_paths_missing(&unique_paths);
+        let mut backup = if !mode.is_dry_run() {
+            self.backup_dir.as_ref().map(|_| RegistryBackup::default())
+        } else {
+            None
+        };
+        let full_key = format!(r"HKEY_CURRENT_USER\{mui_path}");
 
-        for (val_name, path_idx) in candidates {
+        for (val_name, reg_val, path_idx) in candidates {
             if !missing[path_idx] {
                 continue;
             }
@@ -292,59 +490,89 @@ impl RegistryAnalyzer {
             if mode.is_dry_run() {
                 report.record_scanned(exe_path, 1, desc);
             } else {
+                if let Some(ref mut b) = backup {
+                    b.record_value(&full_key, &val_name, reg_val);
+                }
                 match mui_key.delete_value(&val_name) {
                     Ok(()) => report.record_cleaned(exe_path, 1, desc),
                     Err(error) => report.record_failed(exe_path, 1, error.to_string(), desc),
                 }
             }
         }
+
+        if let Some(ref b) = backup {
+            self.flush_backup(b);
+        }
     }
 
     /// 3. Audits Run & RunOnce Startup keys in HKCU for missing program targets
     pub fn audit_startup_run(&self, mode: CleanMode, report: &mut ModuleReport) {
+        let mut backup = self.backup_dir.as_ref().map(|_| RegistryBackup::default());
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        let mut drive_cache = DriveCache::default();
-        let mut exists_cache: HashMap<String, bool> = HashMap::new();
-
         for rel_path in [
             r"Software\Microsoft\Windows\CurrentVersion\Run",
             r"Software\Microsoft\Windows\CurrentVersion\RunOnce",
         ] {
             let run_path = self.key_path(rel_path);
-            let Ok(run_key) = hkcu.open_subkey_with_flags(
+            self.audit_startup_run_inner(
+                &hkcu,
+                "HKEY_CURRENT_USER",
                 &run_path,
-                KEY_READ | if !mode.is_dry_run() { KEY_WRITE } else { 0 },
-            ) else {
-                continue;
-            };
+                mode,
+                report,
+                backup.as_mut(),
+            );
+        }
+        if let Some(ref b) = backup {
+            self.flush_backup(b);
+        }
+    }
 
-            let values: Vec<(String, String)> = run_key
-                .enum_values()
-                .filter_map(|v| v.ok())
-                .map(|(name, val)| (name, val.to_string()))
-                .collect();
+    fn audit_startup_run_inner(
+        &self,
+        root: &RegKey,
+        hive_name: &str,
+        run_path: &str,
+        mode: CleanMode,
+        report: &mut ModuleReport,
+        mut backup: Option<&mut RegistryBackup>,
+    ) {
+        let Ok(run_key) = root.open_subkey_with_flags(
+            run_path,
+            KEY_READ | if !mode.is_dry_run() { KEY_WRITE } else { 0 },
+        ) else {
+            return;
+        };
 
-            for (val_name, cmd) in values {
-                if let Some(exe_path) = Self::extract_file_path(&cmd)
-                    && drive_cache.is_present(&exe_path)
-                {
-                    let key_lower = exe_path.to_string_lossy().to_ascii_lowercase();
-                    let exists = *exists_cache
-                        .entry(key_lower)
-                        .or_insert_with(|| exe_path.exists());
-                    if !exists {
-                        let desc = format!(
-                            "Broken Startup Item: '{val_name}' -> Missing: {}",
-                            exe_path.display()
-                        );
-                        if mode.is_dry_run() {
-                            report.record_scanned(exe_path, 1, desc);
-                        } else {
-                            match run_key.delete_value(&val_name) {
-                                Ok(()) => report.record_cleaned(exe_path, 1, desc),
-                                Err(error) => {
-                                    report.record_failed(exe_path, 1, error.to_string(), desc)
-                                }
+        let mut drive_cache = DriveCache::default();
+        let mut exists_cache: HashMap<String, bool> = HashMap::new();
+        let full_key = format!(r"{hive_name}\{run_path}");
+
+        let values: Vec<(String, RegValue)> = run_key.enum_values().filter_map(|v| v.ok()).collect();
+        for (val_name, reg_val) in values {
+            let cmd = reg_val.to_string();
+            if let Some(exe_path) = Self::extract_file_path(&cmd)
+                && drive_cache.is_present(&exe_path)
+            {
+                let key_lower = exe_path.to_string_lossy().to_ascii_lowercase();
+                let exists = *exists_cache
+                    .entry(key_lower)
+                    .or_insert_with(|| exe_path.exists());
+                if !exists {
+                    let desc = format!(
+                        "Broken Startup Item: '{val_name}' -> Missing: {}",
+                        exe_path.display()
+                    );
+                    if mode.is_dry_run() {
+                        report.record_scanned(exe_path, 1, desc);
+                    } else {
+                        if let Some(ref mut b) = backup {
+                            b.record_value(&full_key, &val_name, reg_val);
+                        }
+                        match run_key.delete_value(&val_name) {
+                            Ok(()) => report.record_cleaned(exe_path, 1, desc),
+                            Err(error) => {
+                                report.record_failed(exe_path, 1, error.to_string(), desc)
                             }
                         }
                     }
@@ -357,6 +585,11 @@ impl RegistryAnalyzer {
     pub fn audit_appcompat_store(&self, mode: CleanMode, report: &mut ModuleReport) {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
         let mut drive_cache = DriveCache::default();
+        let mut backup = if !mode.is_dry_run() {
+            self.backup_dir.as_ref().map(|_| RegistryBackup::default())
+        } else {
+            None
+        };
 
         for rel_path in [
             r"Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Compatibility Assistant\Store",
@@ -370,10 +603,10 @@ impl RegistryAnalyzer {
                 continue;
             };
 
-            let candidates: Vec<String> = compat_key
+            let candidates: Vec<(String, RegValue)> = compat_key
                 .enum_values()
-                .filter_map(|v| v.ok().map(|(name, _)| name))
-                .filter(|name| {
+                .filter_map(|v| v.ok())
+                .filter(|(name, _)| {
                     let path = Path::new(name);
                     path.is_absolute() && drive_cache.is_present(path)
                 })
@@ -383,8 +616,11 @@ impl RegistryAnalyzer {
                 continue;
             }
 
-            let missing = check_paths_missing(&candidates);
-            for (val_name, is_missing) in candidates.into_iter().zip(missing) {
+            let candidate_paths: Vec<String> = candidates.iter().map(|(n, _)| n.clone()).collect();
+            let missing = check_paths_missing(&candidate_paths);
+            let full_key = format!(r"HKEY_CURRENT_USER\{subkey_path}");
+
+            for ((val_name, reg_val), is_missing) in candidates.into_iter().zip(missing) {
                 if !is_missing {
                     continue;
                 }
@@ -393,6 +629,9 @@ impl RegistryAnalyzer {
                 if mode.is_dry_run() {
                     report.record_scanned(path, 1, desc);
                 } else {
+                    if let Some(ref mut b) = backup {
+                        b.record_value(&full_key, &val_name, reg_val);
+                    }
                     match compat_key.delete_value(&val_name) {
                         Ok(()) => report.record_cleaned(path, 1, desc),
                         Err(error) => report.record_failed(path, 1, error.to_string(), desc),
@@ -400,11 +639,21 @@ impl RegistryAnalyzer {
                 }
             }
         }
+
+        if let Some(ref b) = backup {
+            self.flush_backup(b);
+        }
     }
 
     /// 5. Audits Windows Run Dialog (Win+R RunMRU) & Explorer TypedPaths history
     pub fn audit_run_mru(&self, mode: CleanMode, report: &mut ModuleReport) {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let mut backup = if !mode.is_dry_run() {
+            self.backup_dir.as_ref().map(|_| RegistryBackup::default())
+        } else {
+            None
+        };
+
         for (rel_path, label) in [
             (
                 r"Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU",
@@ -432,14 +681,18 @@ impl RegistryAnalyzer {
                     report.record_scanned(key_display, 1, label);
                 }
             } else {
-                let val_names: Vec<String> = mru_key
+                let full_key = format!(r"HKEY_CURRENT_USER\{subkey_path}");
+                let values: Vec<(String, RegValue)> = mru_key
                     .enum_values()
-                    .filter_map(|v| v.ok().map(|(name, _)| name))
-                    .filter(|name| !name.is_empty())
+                    .filter_map(|v| v.ok())
+                    .filter(|(name, _)| !name.is_empty())
                     .collect();
 
-                for val_name in val_names {
+                for (val_name, reg_val) in values {
                     let key_display = PathBuf::from(format!("HKCU\\{subkey_path}\\{val_name}"));
+                    if let Some(ref mut b) = backup {
+                        b.record_value(&full_key, &val_name, reg_val);
+                    }
                     match mru_key.delete_value(&val_name) {
                         Ok(()) => report.record_cleaned(key_display, 1, label),
                         Err(error) => {
@@ -449,11 +702,20 @@ impl RegistryAnalyzer {
                 }
             }
         }
+
+        if let Some(ref b) = backup {
+            self.flush_backup(b);
+        }
     }
 
     /// 6. Audits Common Dialog OpenSavePidlMRU & LastVisitedPidlMRU history
     pub fn audit_opensave_mru(&self, mode: CleanMode, report: &mut ModuleReport) {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let mut backup = if !mode.is_dry_run() {
+            self.backup_dir.as_ref().map(|_| RegistryBackup::default())
+        } else {
+            None
+        };
 
         // LastVisitedPidlMRU has direct values
         let last_visited_path = self.key_path(
@@ -474,15 +736,19 @@ impl RegistryAnalyzer {
                     report.record_scanned(key_display, 1, desc);
                 }
             } else {
-                let val_names: Vec<String> = lv_key
+                let full_key = format!(r"HKEY_CURRENT_USER\{last_visited_path}");
+                let values: Vec<(String, RegValue)> = lv_key
                     .enum_values()
-                    .filter_map(|v| v.ok().map(|(name, _)| name))
-                    .filter(|name| !name.is_empty())
+                    .filter_map(|v| v.ok())
+                    .filter(|(name, _)| !name.is_empty())
                     .collect();
 
-                for val_name in val_names {
+                for (val_name, reg_val) in values {
                     let key_display =
                         PathBuf::from(format!("HKCU\\{last_visited_path}\\{val_name}"));
+                    if let Some(ref mut b) = backup {
+                        b.record_value(&full_key, &val_name, reg_val);
+                    }
                     match lv_key.delete_value(&val_name) {
                         Ok(()) => report.record_cleaned(key_display, 1, desc),
                         Err(error) => report.record_failed(key_display, 1, error.to_string(), desc),
@@ -513,14 +779,18 @@ impl RegistryAnalyzer {
                         report.record_scanned(key_display, 1, desc);
                     }
                 } else {
-                    let val_names: Vec<String> = sub
+                    let full_key = format!(r"HKEY_CURRENT_USER\{opensave_path}\{ext}");
+                    let values: Vec<(String, RegValue)> = sub
                         .enum_values()
-                        .filter_map(|v| v.ok().map(|(name, _)| name))
-                        .filter(|name| !name.is_empty())
+                        .filter_map(|v| v.ok())
+                        .filter(|(name, _)| !name.is_empty())
                         .collect();
-                    for val_name in val_names {
+                    for (val_name, reg_val) in values {
                         let key_display =
                             PathBuf::from(format!("HKCU\\{opensave_path}\\{ext}\\{val_name}"));
+                        if let Some(ref mut b) = backup {
+                            b.record_value(&full_key, &val_name, reg_val);
+                        }
                         match sub.delete_value(&val_name) {
                             Ok(()) => report.record_cleaned(key_display, 1, desc),
                             Err(error) => {
@@ -530,6 +800,177 @@ impl RegistryAnalyzer {
                     }
                 }
             }
+        }
+
+        if let Some(ref b) = backup {
+            self.flush_backup(b);
+        }
+    }
+
+    /// 7. Audits `Software\Classes\Applications\<app>\shell\open\command` for broken OpenWith handlers.
+    pub fn audit_open_with_classes(&self, mode: CleanMode, report: &mut ModuleReport) {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let apps_path = self.key_path(r"Software\Classes\Applications");
+        let Ok(apps_key) = hkcu.open_subkey_with_flags(
+            &apps_path,
+            KEY_READ | if !mode.is_dry_run() { KEY_WRITE } else { 0 },
+        ) else {
+            return;
+        };
+
+        let mut drive_cache = DriveCache::default();
+        let mut exists_cache: HashMap<String, bool> = HashMap::new();
+        let mut backup = if !mode.is_dry_run() {
+            self.backup_dir.as_ref().map(|_| RegistryBackup::default())
+        } else {
+            None
+        };
+
+        let subkeys: Vec<String> = apps_key.enum_keys().filter_map(|k| k.ok()).collect();
+        for app_name in subkeys {
+            let Ok(app_sub) = apps_key.open_subkey_with_flags(&app_name, KEY_READ) else {
+                continue;
+            };
+            let Ok(cmd_sub) = app_sub.open_subkey_with_flags(r"shell\open\command", KEY_READ) else {
+                continue;
+            };
+            let Ok(cmd_raw) = cmd_sub.get_value::<String, _>("") else {
+                continue;
+            };
+
+            if let Some(exe_path) = Self::extract_file_path(&cmd_raw)
+                && drive_cache.is_present(&exe_path)
+            {
+                let key_lower = exe_path.to_string_lossy().to_ascii_lowercase();
+                let exists = *exists_cache
+                    .entry(key_lower)
+                    .or_insert_with(|| exe_path.exists());
+                if !exists {
+                    let desc = format!(
+                        "Broken OpenWith Application: {app_name} -> Missing: {}",
+                        exe_path.display()
+                    );
+                    if mode.is_dry_run() {
+                        report.record_scanned(exe_path, 1, desc);
+                    } else {
+                        if let Some(ref mut b) = backup {
+                            b.record_subkey(
+                                &format!(r"HKEY_CURRENT_USER\{apps_path}\{app_name}"),
+                                &app_sub,
+                            );
+                        }
+                        drop(cmd_sub);
+                        drop(app_sub);
+                        match apps_key.delete_subkey_all(&app_name) {
+                            Ok(()) => report.record_cleaned(exe_path, 1, desc),
+                            Err(error) => report.record_failed(exe_path, 1, error.to_string(), desc),
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(ref b) = backup {
+            self.flush_backup(b);
+        }
+    }
+
+    /// 8. Audits HKLM App Paths, Run/RunOnce, and Windows Firewall Rules (requires elevation on live host).
+    pub fn audit_hklm_targets(&self, mode: CleanMode, report: &mut ModuleReport) {
+        let (root, hive_name, app_paths, run_rel, run_once_rel, fw_rel) = match &self.root_prefix {
+            Some(prefix) => (
+                RegKey::predef(HKEY_CURRENT_USER),
+                "HKEY_CURRENT_USER",
+                format!(r"{prefix}\HKLM\Software\Microsoft\Windows\CurrentVersion\App Paths"),
+                format!(r"{prefix}\HKLM\Software\Microsoft\Windows\CurrentVersion\Run"),
+                format!(r"{prefix}\HKLM\Software\Microsoft\Windows\CurrentVersion\RunOnce"),
+                format!(
+                    r"{prefix}\HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
+                ),
+            ),
+            None => {
+                if !mode.is_dry_run() && !is_elevated() {
+                    return;
+                }
+                (
+                    RegKey::predef(HKEY_LOCAL_MACHINE),
+                    "HKEY_LOCAL_MACHINE",
+                    r"Software\Microsoft\Windows\CurrentVersion\App Paths".to_string(),
+                    r"Software\Microsoft\Windows\CurrentVersion\Run".to_string(),
+                    r"Software\Microsoft\Windows\CurrentVersion\RunOnce".to_string(),
+                    r"SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules".to_string(),
+                )
+            }
+        };
+
+        let mut backup = if !mode.is_dry_run() {
+            self.backup_dir.as_ref().map(|_| RegistryBackup::default())
+        } else {
+            None
+        };
+
+        self.audit_app_paths_inner(&root, hive_name, &app_paths, mode, report, backup.as_mut());
+        self.audit_startup_run_inner(&root, hive_name, &run_rel, mode, report, backup.as_mut());
+        self.audit_startup_run_inner(
+            &root,
+            hive_name,
+            &run_once_rel,
+            mode,
+            report,
+            backup.as_mut(),
+        );
+
+        // Audit orphaned FirewallRules entries referencing missing App=<path>
+        if let Ok(fw_key) = root.open_subkey_with_flags(
+            &fw_rel,
+            KEY_READ | if !mode.is_dry_run() { KEY_WRITE } else { 0 },
+        ) {
+            let mut drive_cache = DriveCache::default();
+            let mut candidates: Vec<(String, RegValue, String)> = Vec::new();
+            for (val_name, reg_val) in fw_key.enum_values().filter_map(|v| v.ok()) {
+                let rule_str = reg_val.to_string();
+                if let Some(app_pos) = rule_str.find("App=") {
+                    let after = &rule_str[app_pos + 4..];
+                    let app_path_str = after.split('|').next().unwrap_or("").trim();
+                    if !app_path_str.is_empty() && !app_path_str.contains('%') {
+                        let p = Path::new(app_path_str);
+                        if p.is_absolute() && drive_cache.is_present(p) {
+                            candidates.push((val_name, reg_val, app_path_str.to_string()));
+                        }
+                    }
+                }
+            }
+
+            if !candidates.is_empty() {
+                let paths: Vec<String> = candidates.iter().map(|(_, _, p)| p.clone()).collect();
+                let missing = check_paths_missing(&paths);
+                let full_key = format!(r"{hive_name}\{fw_rel}");
+
+                for ((val_name, reg_val, app_path_str), is_missing) in
+                    candidates.into_iter().zip(missing)
+                {
+                    if !is_missing {
+                        continue;
+                    }
+                    let p = PathBuf::from(&app_path_str);
+                    let desc = format!("Orphaned Firewall Rule: '{val_name}' -> Missing: {app_path_str}");
+                    if mode.is_dry_run() {
+                        report.record_scanned(p, 1, desc);
+                    } else {
+                        if let Some(ref mut b) = backup {
+                            b.record_value(&full_key, &val_name, reg_val);
+                        }
+                        match fw_key.delete_value(&val_name) {
+                            Ok(()) => report.record_cleaned(p, 1, desc),
+                            Err(error) => report.record_failed(p, 1, error.to_string(), desc),
+                        }
+                    }
+                }
+            }
+        }
+
+        if let Some(ref b) = backup {
+            self.flush_backup(b);
         }
     }
 
@@ -564,6 +1005,14 @@ impl RegistryAnalyzer {
                 self.audit_opensave_mru(mode, report);
                 true
             }
+            "reg_open_with" => {
+                self.audit_open_with_classes(mode, report);
+                true
+            }
+            "reg_hklm_system" => {
+                self.audit_hklm_targets(mode, report);
+                true
+            }
             _ => false,
         }
     }
@@ -579,15 +1028,15 @@ impl CleanerModule for RegistryAnalyzer {
     }
 
     fn description(&self) -> &'static str {
-        "Strict verification of orphaned App Paths, MuiCache, Startup Run, AppCompat Store, and Explorer MRU keys"
+        "Strict verification of orphaned App Paths, MuiCache, Startup Run, AppCompat Store, OpenWith, HKLM Firewall/Startup, and MRU keys"
     }
 
     fn targets_summary(&self) -> &'static str {
-        "HKCU App Paths, MuiCache, Startup Run, AppCompat Store, RunMRU/TypedPaths, ComDlg32 OpenSavePidlMRU"
+        "HKCU/HKLM App Paths, MuiCache, Startup Run, AppCompat Store, OpenWith, FirewallRules, MRU"
     }
 
     fn safety_level(&self) -> &'static str {
-        "GUARDED // STRICT DISK PATH VERIFICATION"
+        "GUARDED // STRICT DISK PATH VERIFICATION + .REG BACKUP"
     }
 
     fn execute(&self, mode: CleanMode) -> ModuleReport {
@@ -613,6 +1062,14 @@ impl CleanerModule for RegistryAnalyzer {
                 "reg_opensave_mru",
                 "Auditing ComDlg32 OpenSave & LastVisited MRU",
             ),
+            (
+                "reg_open_with",
+                "Auditing OpenWith Application Shell Handlers",
+            ),
+            (
+                "reg_hklm_system",
+                "Auditing HKLM App Paths, Run & Firewall Rules",
+            ),
         ];
 
         let total = targets.len();
@@ -622,7 +1079,7 @@ impl CleanerModule for RegistryAnalyzer {
         let mod_name = self.name();
 
         std::thread::scope(|s| {
-            for _ in 0..total {
+            for _ in 0..total.min(6) {
                 s.spawn(|| {
                     let mut local = ModuleReport::new(mod_name);
                     loop {

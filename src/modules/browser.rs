@@ -146,27 +146,12 @@ impl BrowserPrivacyEraser {
             ];
             for f in cookie_files {
                 if f.exists() {
-                    match secure_delete_file(&f, mode) {
-                        CleanResult::Cleaned(s) => {
-                            report.record_cleaned(f, s, format!("{desc_prefix} - Cookies"))
-                        }
-                        CleanResult::DryRunFound(s) => {
-                            report.record_scanned(f, s, format!("{desc_prefix} - Cookies"))
-                        }
-                        CleanResult::SkippedLocked(s) => report.record_skipped_locked(
-                            f,
-                            s,
-                            format!("{desc_prefix} - Cookies (In Use)"),
-                        ),
-                        CleanResult::SkippedPermission(s) => report.record_skipped_permission(
-                            f,
-                            s,
-                            format!("{desc_prefix} - Cookies"),
-                        ),
-                        CleanResult::Failed(s, e) => {
-                            report.record_failed(f, s, e, format!("{desc_prefix} - Cookies"))
-                        }
-                    }
+                    Self::delete_browser_file(
+                        f,
+                        mode,
+                        report,
+                        &format!("{desc_prefix} - Cookies"),
+                    );
                 }
             }
         }
@@ -199,27 +184,12 @@ impl BrowserPrivacyEraser {
             ];
             for f in history_files {
                 if f.exists() {
-                    match secure_delete_file(&f, mode) {
-                        CleanResult::Cleaned(s) => {
-                            report.record_cleaned(f, s, format!("{desc_prefix} - History"))
-                        }
-                        CleanResult::DryRunFound(s) => {
-                            report.record_scanned(f, s, format!("{desc_prefix} - History"))
-                        }
-                        CleanResult::SkippedLocked(s) => report.record_skipped_locked(
-                            f,
-                            s,
-                            format!("{desc_prefix} - History (In Use)"),
-                        ),
-                        CleanResult::SkippedPermission(s) => report.record_skipped_permission(
-                            f,
-                            s,
-                            format!("{desc_prefix} - History"),
-                        ),
-                        CleanResult::Failed(s, e) => {
-                            report.record_failed(f, s, e, format!("{desc_prefix} - History"))
-                        }
-                    }
+                    Self::delete_browser_file(
+                        f,
+                        mode,
+                        report,
+                        &format!("{desc_prefix} - History"),
+                    );
                 }
             }
         }
@@ -330,35 +300,12 @@ impl BrowserPrivacyEraser {
                     for f in ["cookies.sqlite", "cookies.sqlite-wal", "cookies.sqlite-shm"] {
                         let target = profile_dir.join(f);
                         if target.exists() {
-                            match secure_delete_file(&target, mode) {
-                                CleanResult::Cleaned(s) => report.record_cleaned(
-                                    target,
-                                    s,
-                                    format!("{desc_prefix} - Cookies DB"),
-                                ),
-                                CleanResult::DryRunFound(s) => report.record_scanned(
-                                    target,
-                                    s,
-                                    format!("{desc_prefix} - Cookies DB"),
-                                ),
-                                CleanResult::SkippedLocked(s) => report.record_skipped_locked(
-                                    target,
-                                    s,
-                                    format!("{desc_prefix} - Cookies DB (In Use)"),
-                                ),
-                                CleanResult::SkippedPermission(s) => report
-                                    .record_skipped_permission(
-                                        target,
-                                        s,
-                                        format!("{desc_prefix} - Cookies DB"),
-                                    ),
-                                CleanResult::Failed(s, e) => report.record_failed(
-                                    target,
-                                    s,
-                                    e,
-                                    format!("{desc_prefix} - Cookies DB"),
-                                ),
-                            }
+                            Self::delete_browser_file(
+                                target,
+                                mode,
+                                report,
+                                &format!("{desc_prefix} - Cookies DB"),
+                            );
                         }
                     }
                 }
@@ -427,6 +374,9 @@ impl BrowserPrivacyEraser {
         match secure_delete_file(&path, mode) {
             CleanResult::Cleaned(size) => report.record_cleaned(path, size, description),
             CleanResult::DryRunFound(size) => report.record_scanned(path, size, description),
+            CleanResult::ScheduledReboot(size) => {
+                report.record_scheduled_reboot(path, size, description)
+            }
             CleanResult::SkippedLocked(size) => {
                 report.record_skipped_locked(path, size, format!("{description} (In Use)"))
             }

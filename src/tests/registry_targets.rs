@@ -241,3 +241,91 @@ fn registry_parallel_batch_and_mui_dedup_work_accurately() {
     let post = analyzer.execute(CleanMode::DryRun);
     assert_eq!(post.items_scanned, 0);
 }
+
+#[test]
+fn registry_backup_hklm_openwith_and_startup_manager_work() {
+    use crate::modules::CleanerModule;
+    use crate::modules::startup::{list_startup_items, set_startup_enabled};
+    use std::fs;
+
+    let prefix = format!(r"Software\OpenCleanerTestExt_{}", std::process::id());
+    let _guard = RegistrySandboxGuard {
+        prefix: prefix.clone(),
+    };
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let _ = hkcu.delete_subkey_all(&prefix);
+
+    let backup_dir = std::env::temp_dir().join(format!("open-cleaner-regbak-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&backup_dir);
+
+    let missing_exe = r"C:\__open_cleaner_nonexistent_dir_999__\ghost.exe";
+    let valid_exe = r"C:\Windows\System32\cmd.exe";
+
+    // OpenWith broken handler
+    let (ow_cmd, _) = hkcu
+        .create_subkey(format!(
+            r"{prefix}\Software\Classes\Applications\ghost.exe\shell\open\command"
+        ))
+        .expect("create OpenWith");
+    ow_cmd
+        .set_value("", &format!("\"{missing_exe}\" \"%1\""))
+        .expect("set OpenWith cmd");
+    drop(ow_cmd);
+
+    // HKLM mock FirewallRules (1 broken, 1 valid)
+    let (fw_key, _) = hkcu
+        .create_subkey(format!(
+            r"{prefix}\HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
+        ))
+        .expect("create FirewallRules");
+    fw_key
+        .set_value("BrokenRule", &format!("v2.30|Action=Allow|App={missing_exe}|Name=Ghost|"))
+        .expect("set BrokenRule");
+    fw_key
+        .set_value("ValidRule", &format!("v2.30|Action=Allow|App={valid_exe}|Name=Cmd|"))
+        .expect("set ValidRule");
+    drop(fw_key);
+
+    // Startup Manager toggle in sandbox
+    let (run_key, _) = hkcu
+        .create_subkey(format!(
+            r"{prefix}\Software\Microsoft\Windows\CurrentVersion\Run"
+        ))
+        .expect("create Run");
+    run_key
+        .set_value("SampleApp", &format!("\"{valid_exe}\""))
+        .expect("set SampleApp");
+    drop(run_key);
+
+    let items_before = list_startup_items(&prefix);
+    assert!(items_before.iter().any(|i| i.name == "SampleApp" && i.enabled));
+    set_startup_enabled(&prefix, "SampleApp", false).expect("disable startup");
+    let items_disabled = list_startup_items(&prefix);
+    assert!(items_disabled.iter().any(|i| i.name == "SampleApp" && !i.enabled));
+    set_startup_enabled(&prefix, "SampleApp", true).expect("enable startup");
+    let items_enabled = list_startup_items(&prefix);
+    assert!(items_enabled.iter().any(|i| i.name == "SampleApp" && i.enabled));
+
+    // Clean with .reg backup enabled
+    let analyzer = RegistryAnalyzer::with_prefix(&prefix).with_backup_dir(&backup_dir);
+    let clean = analyzer.execute(CleanMode::Standard);
+    assert_eq!(clean.items_cleaned, 2);
+    assert_eq!(clean.items_failed, 0);
+
+    // Verify .reg backup file was created and contains exported sections
+    let reg_files: Vec<_> = fs::read_dir(&backup_dir)
+        .expect("read backup dir")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|e| e.to_str()) == Some("reg"))
+        .collect();
+    assert!(!reg_files.is_empty(), "Expected .reg backup file");
+    let combined: String = reg_files
+        .iter()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .collect();
+    assert!(combined.contains("Windows Registry Editor Version 5.00"));
+    assert!(combined.contains("BrokenRule"));
+
+    let _ = fs::remove_dir_all(&backup_dir);
+}

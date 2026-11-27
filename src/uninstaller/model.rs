@@ -82,6 +82,8 @@ pub enum RemnantKind {
     Shortcut,
     RegistryUninstallKey,
     RegistrySoftwareKey,
+    WindowsService,
+    ScheduledTask,
 }
 
 impl RemnantKind {
@@ -94,13 +96,17 @@ impl RemnantKind {
             RemnantKind::Shortcut => "SHORTCUT (.LNK)",
             RemnantKind::RegistryUninstallKey => "REGISTRY UNINSTALL",
             RemnantKind::RegistrySoftwareKey => "REGISTRY CONFIG",
+            RemnantKind::WindowsService => "WINDOWS SERVICE",
+            RemnantKind::ScheduledTask => "SCHEDULED TASK",
         }
     }
 
     pub fn is_registry(self) -> bool {
         matches!(
             self,
-            RemnantKind::RegistryUninstallKey | RemnantKind::RegistrySoftwareKey
+            RemnantKind::RegistryUninstallKey
+                | RemnantKind::RegistrySoftwareKey
+                | RemnantKind::WindowsService
         )
     }
 }
@@ -121,6 +127,7 @@ pub struct UninstallOptions {
     pub prefer_silent: bool,
     pub purge_remnants: bool,
     pub clean_mode: CleanMode,
+    pub terminate_running: bool,
 }
 
 impl Default for UninstallOptions {
@@ -130,6 +137,7 @@ impl Default for UninstallOptions {
             prefer_silent: false,
             purge_remnants: true,
             clean_mode: CleanMode::Standard,
+            terminate_running: false,
         }
     }
 }

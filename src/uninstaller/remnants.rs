@@ -35,100 +35,140 @@ pub fn scan_app_remnants(app: &InstalledApp) -> Vec<AppRemnant> {
 }
 
 /// Scans for application remnants with an optional `HKCU\<reg_prefix>` scope for isolated sandbox testing.
+/// Runs independent filesystem, shortcut, registry, service, and scheduled-task scans in parallel.
 pub fn scan_app_remnants_with_prefix(app: &InstalledApp, reg_prefix: &str) -> Vec<AppRemnant> {
-    let mut remnants = Vec::new();
-    let mut seen_paths = HashSet::new();
-
     let app_tokens = candidate_tokens(&app.display_name);
     let pub_tokens = candidate_tokens(&app.publisher);
 
-    // 1. Residual InstallLocation
-    if let Some(install_dir) = &app.install_location
-        && install_dir.exists()
-        && is_safe_install_location(install_dir)
+    let mut install_remnants = Vec::new();
+    let mut local_remnants = Vec::new();
+    let mut roaming_remnants = Vec::new();
+    let mut progdata_remnants = Vec::new();
+    let mut desktop_remnants = Vec::new();
+    let mut reg_remnants = Vec::new();
+    let mut service_task_remnants = Vec::new();
+
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            if let Some(install_dir) = &app.install_location
+                && install_dir.exists()
+                && is_safe_install_location(install_dir)
+            {
+                let size = bounded_directory_size(install_dir, 4);
+                install_remnants.push(AppRemnant {
+                    kind: RemnantKind::InstallDirectory,
+                    location: install_dir.display().to_string(),
+                    path: Some(install_dir.clone()),
+                    registry_hive: None,
+                    registry_subkey: None,
+                    size_bytes: size,
+                });
+            }
+        });
+
+        s.spawn(|| {
+            if let Ok(local_appdata) = env::var("LOCALAPPDATA") {
+                let mut seen = HashSet::new();
+                let base = PathBuf::from(local_appdata);
+                collect_appdata_matches(
+                    &base,
+                    &app_tokens,
+                    &pub_tokens,
+                    RemnantKind::AppDataLocal,
+                    &mut local_remnants,
+                    &mut seen,
+                );
+                let programs_dir = base.join("Programs");
+                collect_appdata_matches(
+                    &programs_dir,
+                    &app_tokens,
+                    &pub_tokens,
+                    RemnantKind::AppDataLocal,
+                    &mut local_remnants,
+                    &mut seen,
+                );
+            }
+        });
+
+        s.spawn(|| {
+            if let Ok(appdata) = env::var("APPDATA") {
+                let mut seen = HashSet::new();
+                let base = PathBuf::from(&appdata);
+                collect_appdata_matches(
+                    &base,
+                    &app_tokens,
+                    &pub_tokens,
+                    RemnantKind::AppDataRoaming,
+                    &mut roaming_remnants,
+                    &mut seen,
+                );
+                let start_menu = base.join(r"Microsoft\Windows\Start Menu\Programs");
+                collect_shortcut_matches(
+                    &start_menu,
+                    &app_tokens,
+                    &mut roaming_remnants,
+                    &mut seen,
+                );
+            }
+        });
+
+        s.spawn(|| {
+            if let Ok(program_data) = env::var("PROGRAMDATA") {
+                let mut seen = HashSet::new();
+                let base = PathBuf::from(&program_data);
+                collect_appdata_matches(
+                    &base,
+                    &app_tokens,
+                    &pub_tokens,
+                    RemnantKind::ProgramData,
+                    &mut progdata_remnants,
+                    &mut seen,
+                );
+                let common_start_menu = base.join(r"Microsoft\Windows\Start Menu\Programs");
+                collect_shortcut_matches(
+                    &common_start_menu,
+                    &app_tokens,
+                    &mut progdata_remnants,
+                    &mut seen,
+                );
+            }
+        });
+
+        s.spawn(|| {
+            if let Ok(user_profile) = env::var("USERPROFILE") {
+                let mut seen = HashSet::new();
+                let desktop = PathBuf::from(user_profile).join("Desktop");
+                collect_shortcut_matches(&desktop, &app_tokens, &mut desktop_remnants, &mut seen);
+            }
+        });
+
+        s.spawn(|| {
+            collect_registry_remnants(app, &app_tokens, &pub_tokens, reg_prefix, &mut reg_remnants);
+        });
+
+        s.spawn(|| {
+            collect_service_and_task_remnants(app, reg_prefix, &mut service_task_remnants);
+        });
+    });
+
+    let mut remnants = Vec::new();
+    let mut seen_paths = HashSet::new();
+    for rem in install_remnants
+        .into_iter()
+        .chain(local_remnants)
+        .chain(roaming_remnants)
+        .chain(progdata_remnants)
+        .chain(desktop_remnants)
+        .chain(reg_remnants)
+        .chain(service_task_remnants)
     {
-        let canonical_key = install_dir.to_string_lossy().to_lowercase();
-        if seen_paths.insert(canonical_key) {
-            let size = bounded_directory_size(install_dir, 4);
-            remnants.push(AppRemnant {
-                kind: RemnantKind::InstallDirectory,
-                location: install_dir.display().to_string(),
-                path: Some(install_dir.clone()),
-                registry_hive: None,
-                registry_subkey: None,
-                size_bytes: size,
-            });
+        if let Some(p) = &rem.path
+            && !seen_paths.insert(p.to_string_lossy().to_lowercase())
+        {
+            continue;
         }
+        remnants.push(rem);
     }
-
-    // 2. %LOCALAPPDATA%
-    if let Ok(local_appdata) = env::var("LOCALAPPDATA") {
-        let base = PathBuf::from(local_appdata);
-        collect_appdata_matches(
-            &base,
-            &app_tokens,
-            &pub_tokens,
-            RemnantKind::AppDataLocal,
-            &mut remnants,
-            &mut seen_paths,
-        );
-        let programs_dir = base.join("Programs");
-        collect_appdata_matches(
-            &programs_dir,
-            &app_tokens,
-            &pub_tokens,
-            RemnantKind::AppDataLocal,
-            &mut remnants,
-            &mut seen_paths,
-        );
-    }
-
-    // 3. %APPDATA% (Roaming)
-    if let Ok(appdata) = env::var("APPDATA") {
-        let base = PathBuf::from(&appdata);
-        collect_appdata_matches(
-            &base,
-            &app_tokens,
-            &pub_tokens,
-            RemnantKind::AppDataRoaming,
-            &mut remnants,
-            &mut seen_paths,
-        );
-
-        // Start Menu Programs under %APPDATA%
-        let start_menu = base.join("Microsoft\\Windows\\Start Menu\\Programs");
-        collect_shortcut_matches(&start_menu, &app_tokens, &mut remnants, &mut seen_paths);
-    }
-
-    // 4. %PROGRAMDATA%
-    if let Ok(program_data) = env::var("PROGRAMDATA") {
-        let base = PathBuf::from(&program_data);
-        collect_appdata_matches(
-            &base,
-            &app_tokens,
-            &pub_tokens,
-            RemnantKind::ProgramData,
-            &mut remnants,
-            &mut seen_paths,
-        );
-
-        let common_start_menu = base.join("Microsoft\\Windows\\Start Menu\\Programs");
-        collect_shortcut_matches(
-            &common_start_menu,
-            &app_tokens,
-            &mut remnants,
-            &mut seen_paths,
-        );
-    }
-
-    // 5. %USERPROFILE%\Desktop shortcuts
-    if let Ok(user_profile) = env::var("USERPROFILE") {
-        let desktop = PathBuf::from(user_profile).join("Desktop");
-        collect_shortcut_matches(&desktop, &app_tokens, &mut remnants, &mut seen_paths);
-    }
-
-    // 6. Registry Remnants (Orphaned Uninstall Key + Software\<Publisher>\<AppName>)
-    collect_registry_remnants(app, &app_tokens, &pub_tokens, reg_prefix, &mut remnants);
 
     remnants
 }
@@ -344,6 +384,125 @@ fn collect_registry_remnants(
                         });
                     }
                 }
+            }
+        }
+    }
+}
+
+fn collect_service_and_task_remnants(
+    app: &InstalledApp,
+    reg_prefix: &str,
+    out: &mut Vec<AppRemnant>,
+) {
+    let Some(install_dir) = &app.install_location else {
+        return;
+    };
+    if !is_safe_install_location(install_dir) {
+        return;
+    }
+    let dir_lower = install_dir
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_lowercase();
+    if dir_lower.len() < 5 {
+        return;
+    }
+
+    // 1. Windows Services pointing inside InstallLocation
+    let trimmed_prefix = reg_prefix.trim_matches('\\');
+    let (svc_root, hive_name, svc_rel) = if trimmed_prefix.is_empty() {
+        (
+            RegKey::predef(HKEY_LOCAL_MACHINE),
+            "HKLM",
+            r"SYSTEM\CurrentControlSet\Services".to_string(),
+        )
+    } else {
+        (
+            RegKey::predef(HKEY_CURRENT_USER),
+            "HKCU",
+            format!(r"{trimmed_prefix}\Services"),
+        )
+    };
+
+    if let Ok(services_key) = svc_root.open_subkey_with_flags(&svc_rel, KEY_READ) {
+        for svc_name in services_key.enum_keys().flatten() {
+            let Ok(svc_sub) = services_key.open_subkey_with_flags(&svc_name, KEY_READ) else {
+                continue;
+            };
+            let Ok(image_path) = svc_sub.get_value::<String, _>("ImagePath") else {
+                continue;
+            };
+            let img_lower = image_path.to_ascii_lowercase();
+            if img_lower.contains(&dir_lower) {
+                let subkey = format!(r"{svc_rel}\{svc_name}");
+                out.push(AppRemnant {
+                    kind: RemnantKind::WindowsService,
+                    location: format!(r"{hive_name}\{subkey}"),
+                    path: None,
+                    registry_hive: Some(hive_name.to_string()),
+                    registry_subkey: Some(subkey),
+                    size_bytes: 0,
+                });
+            }
+        }
+    }
+
+    // 2. Scheduled Task XML files referencing InstallLocation (live system only)
+    if trimmed_prefix.is_empty()
+        && let Ok(windir) = env::var("WINDIR")
+    {
+        let tasks_dir = PathBuf::from(windir).join(r"System32\Tasks");
+        scan_task_dir_for_install(&tasks_dir, &dir_lower, 2, out);
+    }
+}
+
+fn scan_task_dir_for_install(
+    dir: &Path,
+    install_dir_lower: &str,
+    depth: usize,
+    out: &mut Vec<AppRemnant>,
+) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        let path = entry.path();
+        if meta.is_dir() {
+            if depth > 0 {
+                scan_task_dir_for_install(&path, install_dir_lower, depth - 1, out);
+            }
+        } else if meta.is_file()
+            && meta.len() <= 256 * 1024
+            && let Ok(bytes) = fs::read(&path)
+        {
+            // Windows Task XMLs are typically UTF-16LE or UTF-8
+            let matches = if bytes.starts_with(&[0xFF, 0xFE]) || bytes.get(1) == Some(&0) {
+                let u16s: Vec<u16> = bytes
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_le_bytes(*c))
+                    .collect();
+                String::from_utf16_lossy(&u16s)
+                    .to_ascii_lowercase()
+                    .contains(install_dir_lower)
+            } else {
+                String::from_utf8_lossy(&bytes)
+                    .to_ascii_lowercase()
+                    .contains(install_dir_lower)
+            };
+            if matches {
+                out.push(AppRemnant {
+                    kind: RemnantKind::ScheduledTask,
+                    location: path.display().to_string(),
+                    path: Some(path),
+                    registry_hive: None,
+                    registry_subkey: None,
+                    size_bytes: meta.len(),
+                });
             }
         }
     }
