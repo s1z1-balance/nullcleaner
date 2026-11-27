@@ -34,92 +34,101 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
         ui.add_space(16.0);
 
         let banner_frame = egui::Frame::new()
-            .fill(if dark_mode { egui::Color32::from_rgb(0x10, 0x10, 0x12) } else { t.sunken })
+            .fill(if dark_mode {
+                egui::Color32::from_rgb(0x10, 0x10, 0x12)
+            } else {
+                t.sunken
+            })
             .stroke(t.hairline())
             .corner_radius(CornerRadius::same(10))
             .inner_margin(egui::Margin::same(16));
 
         banner_frame.show(ui, |ui| {
             ui.set_width((full_w - 32.0).max(0.0));
-            ui.horizontal(|ui| {
-                // Metric 1: Reclaimable Storage (Big Display Heading)
-                ui.vertical(|ui| {
-                    widgets::hud(ui, "Reclaimable storage", t.muted);
-                    ui.add_space(2.0);
-                    let big_text = RichText::new(&metrics.reclaimable_formatted)
-                        .font(egui::FontId::new(28.0, theme::display()))
-                        .color(t.accent_ink);
-                    ui.label(big_text);
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    // Metric 1: Reclaimable Storage (Big Display Heading)
+                    ui.vertical(|ui| {
+                        widgets::hud(ui, "Reclaimable storage", t.muted);
+                        ui.add_space(2.0);
+                        let big_text = RichText::new(&metrics.reclaimable_formatted)
+                            .font(egui::FontId::new(28.0, theme::display()))
+                            .color(t.accent_ink);
+                        ui.label(big_text);
+                    });
+
+                    ui.add_space(12.0);
+                    widgets::rule(ui, 42.0, dark_mode);
+                    ui.add_space(12.0);
+
+                    // Metric 2: Scanned Target Objects
+                    ui.vertical(|ui| {
+                        widgets::hud(ui, "Scanned objects", t.muted);
+                        ui.add_space(2.0);
+                        let count_str = format_thousands(metrics.scanned_count);
+                        let mid_text = RichText::new(count_str)
+                            .font(egui::FontId::new(24.0, theme::display()))
+                            .color(t.ink_strong);
+                        ui.label(mid_text);
+                    });
+
+                    ui.add_space(12.0);
+                    widgets::rule(ui, 42.0, dark_mode);
+                    ui.add_space(12.0);
+
+                    // Metric 3: Active Locks / Protected
+                    ui.vertical(|ui| {
+                        widgets::hud(ui, "Locked / skipped", t.muted);
+                        ui.add_space(2.0);
+                        let lock_str = format_thousands(metrics.locked_count);
+                        let mid_text = RichText::new(lock_str)
+                            .font(egui::FontId::new(24.0, theme::display()))
+                            .color(t.warn);
+                        ui.label(mid_text);
+                    });
+
+                    ui.add_space(12.0);
+                    widgets::rule(ui, 42.0, dark_mode);
+                    ui.add_space(12.0);
+
+                    // Metric 4: Audit Duration
+                    ui.vertical(|ui| {
+                        widgets::hud(ui, "Audit time", t.muted);
+                        ui.add_space(2.0);
+                        let time_str = format!("{:.2}s", metrics.duration_secs);
+                        let mid_text = RichText::new(time_str)
+                            .font(egui::FontId::new(24.0, theme::display()))
+                            .color(t.ink_strong);
+                        ui.label(mid_text);
+                    });
                 });
-
                 ui.add_space(12.0);
-                widgets::rule(ui, 42.0, dark_mode);
-                ui.add_space(12.0);
-
-                // Metric 2: Scanned Target Objects
-                ui.vertical(|ui| {
-                    widgets::hud(ui, "Scanned objects", t.muted);
-                    ui.add_space(2.0);
-                    let count_str = format_thousands(metrics.scanned_count);
-                    let mid_text = RichText::new(count_str)
-                        .font(egui::FontId::new(24.0, theme::display()))
-                        .color(t.ink_strong);
-                    ui.label(mid_text);
-                });
-
-                ui.add_space(12.0);
-                widgets::rule(ui, 42.0, dark_mode);
-                ui.add_space(12.0);
-
-                // Metric 3: Active Locks / Protected
-                ui.vertical(|ui| {
-                    widgets::hud(ui, "Locked / skipped", t.muted);
-                    ui.add_space(2.0);
-                    let lock_str = format_thousands(metrics.locked_count);
-                    let mid_text = RichText::new(lock_str)
-                        .font(egui::FontId::new(24.0, theme::display()))
-                        .color(t.warn);
-                    ui.label(mid_text);
-                });
-
-                ui.add_space(12.0);
-                widgets::rule(ui, 42.0, dark_mode);
-                ui.add_space(12.0);
-
-                // Metric 4: Audit Duration
-                ui.vertical(|ui| {
-                    widgets::hud(ui, "Audit time", t.muted);
-                    ui.add_space(2.0);
-                    let time_str = format!("{:.2}s", metrics.duration_secs);
-                    let mid_text = RichText::new(time_str)
-                        .font(egui::FontId::new(24.0, theme::display()))
-                        .color(t.ink_strong);
-                    ui.label(mid_text);
-                });
-
-            });
-            ui.add_space(8.0);
-            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                ui.scope(|ui| {
-                    ui.spacing_mut().icon_width = 16.0;
-                    ui.spacing_mut().icon_spacing = 8.0;
-                    let checked = *secure_wipe;
-                    let widgets = &mut ui.visuals_mut().widgets;
-                    for visual in [
-                        &mut widgets.inactive,
-                        &mut widgets.hovered,
-                        &mut widgets.active,
-                    ] {
-                        visual.corner_radius = CornerRadius::same(3);
-                        visual.bg_fill = if checked { t.invert_bg } else { t.bg };
-                        visual.bg_stroke = egui::Stroke::new(1.0_f32, t.line_strong);
-                        visual.fg_stroke = egui::Stroke::new(1.5_f32, if checked { t.invert_fg } else { t.ink });
-                    }
-                    let label = RichText::new("Zero overwrite (best effort)")
-                        .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
-                        .color(t.ink);
-                    ui.checkbox(secure_wipe, label)
-                        .on_hover_text("Attempt to overwrite file contents with zeros before deletion");
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.scope(|ui| {
+                        ui.spacing_mut().icon_width = 16.0;
+                        ui.spacing_mut().icon_spacing = 8.0;
+                        let checked = *secure_wipe;
+                        let widgets = &mut ui.visuals_mut().widgets;
+                        for visual in [
+                            &mut widgets.inactive,
+                            &mut widgets.hovered,
+                            &mut widgets.active,
+                        ] {
+                            visual.corner_radius = CornerRadius::same(3);
+                            visual.bg_fill = if checked { t.invert_bg } else { t.bg };
+                            visual.bg_stroke = egui::Stroke::new(1.0_f32, t.line_strong);
+                            visual.fg_stroke = egui::Stroke::new(
+                                1.5_f32,
+                                if checked { t.invert_fg } else { t.ink },
+                            );
+                        }
+                        let label = RichText::new("Zero overwrite (best effort)")
+                            .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
+                            .color(t.ink);
+                        ui.checkbox(secure_wipe, label).on_hover_text(
+                            "Attempt to overwrite file contents with zeros before deletion",
+                        );
+                    });
                 });
             });
         });

@@ -33,35 +33,35 @@ pub fn render_sidebar(
     let items = [
         (
             AppTab::Cleaner,
-            "01",
+            ("bytes://hard-drive.svg", include_bytes!("../../assets/icons/hard-drive.svg").as_slice()),
             "Cleaner",
             "Files and privacy",
             counts.cleaner_count,
         ),
         (
             AppTab::Registry,
-            "02",
+            ("bytes://database.svg", include_bytes!("../../assets/icons/database.svg").as_slice()),
             "Registry",
             "Integrity checks",
             counts.registry_count,
         ),
         (
             AppTab::Uninstaller,
-            "03",
+            ("bytes://app-window.svg", include_bytes!("../../assets/icons/app-window.svg").as_slice()),
             "Uninstaller",
             "Installed apps",
             counts.uninstaller_count,
         ),
         (
             AppTab::Bloatware,
-            "04",
+            ("bytes://shield.svg", include_bytes!("../../assets/icons/shield.svg").as_slice()),
             "Bloatware",
             "Apps and policies",
             counts.bloat_count,
         ),
         (
             AppTab::AuditLogs,
-            "05",
+            ("bytes://history.svg", include_bytes!("../../assets/icons/history.svg").as_slice()),
             "Audit logs",
             "Session activity",
             counts.logs_count,
@@ -71,12 +71,12 @@ pub fn render_sidebar(
     egui::ScrollArea::vertical()
         .auto_shrink([false; 2])
         .show(ui, |ui| {
-            for (tab, number, label, subtitle, count) in items {
+            for (tab, (icon_uri, icon_bytes), label, subtitle, count) in items {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     ui.add_space(12.0);
                     let (rect, response) = ui.allocate_exact_size(
-                        vec2((ui.available_width() - 12.0).max(0.0), 64.0),
+                        vec2((ui.available_width() - 12.0).max(0.0), 60.0),
                         Sense::click(),
                     );
                     let active = *active_tab == tab;
@@ -92,35 +92,31 @@ pub fn render_sidebar(
                     if active {
                         let marker = Rect::from_min_size(
                             pos2(rect.left() + 1.0, rect.top() + 16.0),
-                            vec2(3.0, 32.0),
+                            vec2(3.0, 28.0),
                         );
                         ui.painter()
                             .rect_filled(marker, CornerRadius::same(2), t.accent);
                     }
                     let p = ui.painter();
+                    egui::Image::from_bytes(icon_uri, icon_bytes)
+                        .tint(if active { t.accent_ink } else { t.muted })
+                        .paint_at(ui, Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), vec2(18.0, 18.0)));
                     p.text(
-                        pos2(rect.left() + 14.0, rect.top() + 16.0),
-                        Align2::LEFT_CENTER,
-                        number,
-                        FontId::new(11.0, theme::mono()),
-                        if active { t.accent_ink } else { t.faint },
-                    );
-                    p.text(
-                        pos2(rect.left() + 42.0, rect.top() + 17.0),
+                        pos2(rect.left() + 44.0, rect.top() + 18.0),
                         Align2::LEFT_CENTER,
                         label,
                         FontId::new(14.0, egui::FontFamily::Proportional),
                         if active { t.ink_strong } else { t.ink },
                     );
                     p.text(
-                        pos2(rect.left() + 42.0, rect.top() + 43.0),
+                        pos2(rect.left() + 44.0, rect.top() + 41.0),
                         Align2::LEFT_CENTER,
                         subtitle,
                         FontId::new(12.0, egui::FontFamily::Proportional),
                         t.muted,
                     );
                     p.text(
-                        pos2(rect.right() - 12.0, rect.top() + 17.0),
+                        pos2(rect.right() - 12.0, rect.top() + 18.0),
                         Align2::RIGHT_CENTER,
                         count.to_string(),
                         FontId::new(11.0, theme::mono()),

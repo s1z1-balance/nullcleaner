@@ -270,8 +270,8 @@ pub fn filter_cells(
             let is_on = *selected == opt.key;
             let count_str = opt.count.to_string();
             let label_g = hud_galley(ui, opt.label, t.ink);
-            let count_g = hud_galley(ui, &count_str, t.faint);
-            let w = label_g.size().x + count_g.size().x + 32.0;
+            let count_g = caps(ui, &count_str, 11.0, theme::mono(), 0.0, t.faint);
+            let w = label_g.size().x + count_g.size().x + 36.0;
 
             let (rect, resp) = ui.allocate_exact_size(vec2(w, theme::CONTROL_H), Sense::click());
             let hovered = resp.hovered();
@@ -283,6 +283,9 @@ pub fn filter_cells(
             };
 
             ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
+            if is_on {
+                ui.painter().rect_stroke(rect, CornerRadius::same(6), t.hairline(), egui::StrokeKind::Inside);
+            }
 
             let text_rect = rect.shrink2(vec2(9.0, 0.0));
             paint_left(ui, text_rect, label_g, ink);
