@@ -13,12 +13,6 @@ nullcleaner ships as a single portable executable with **no runtime dependencies
 
 ---
 
-## Screenshot
-
-![Open Cleaner](assets/screenshots/nullcleaner.png)
-
----
-
 ## Highlights
 
 A native GUI with six modules in the sidebar:

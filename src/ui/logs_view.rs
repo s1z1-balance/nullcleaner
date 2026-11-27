@@ -44,7 +44,7 @@ pub fn render_logs_view(
             "INFO",
             "SESSION",
             "ENGINE INITIALIZED",
-            "Open Cleaner core engine loaded with high-precision Windows filesystem driver.",
+            "nullcleaner core engine loaded with high-precision Windows filesystem driver.",
         ),
         AuditLogEntry::new(
             "INFO",

@@ -22,7 +22,7 @@ impl RegPrefixGuard {
     fn new(tag: &str) -> Self {
         let seq = UNINSTALL_TEST_SEQ.fetch_add(1, Ordering::Relaxed);
         let pid = std::process::id();
-        let prefix = format!("Software\\OpenCleanerUninstallTest_{pid}_{tag}_{seq}");
+        let prefix = format!("Software\\nullcleaner_uninstall_test_{pid}_{tag}_{seq}");
         Self { prefix }
     }
 }

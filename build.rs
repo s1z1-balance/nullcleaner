@@ -1,4 +1,4 @@
-//! Windows only: embed product version info (VERSIONINFO) and manifest into `open-cleaner.exe`.
+//! Windows only: embed product version info (VERSIONINFO) and manifest into `nullcleaner.exe`.
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
@@ -10,12 +10,12 @@ fn main() {
     #[cfg(target_os = "windows")]
     {
         let mut res = winresource::WindowsResource::new();
-        res.set("ProductName", "OpenCleaner")
-            .set("FileDescription", "OpenCleaner System Privacy & Cleaning Suite")
-            .set("CompanyName", "OpenCleaner Open Source")
+        res.set("ProductName", "nullcleaner")
+            .set("FileDescription", "nullcleaner")
+            .set("CompanyName", "nullcleaner")
             .set("LegalCopyright", "Copyright (c) 2026 shafo3i. MIT OR Apache-2.0.")
-            .set("OriginalFilename", "open-cleaner.exe")
-            .set("InternalName", "open-cleaner");
+            .set("OriginalFilename", "nullcleaner.exe")
+            .set("InternalName", "nullcleaner");
 
         // Application manifest declaring standard execution level (asInvoker)
         res.set_manifest(r#"

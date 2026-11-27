@@ -25,15 +25,15 @@ jobs:
       - name: Package Windows Artifacts
         shell: pwsh
         run: |
-          Copy-Item target/release/open-cleaner.exe open-cleaner-x86_64-pc-windows-msvc.exe
-          Compress-Archive -Path target/release/open-cleaner.exe -DestinationPath open-cleaner-x86_64-pc-windows-msvc.zip
+          Copy-Item target/release/nullcleaner.exe nullcleaner-x86_64-pc-windows-msvc.exe
+          Compress-Archive -Path target/release/nullcleaner.exe -DestinationPath nullcleaner-x86_64-pc-windows-msvc.zip
 
       - name: Upload Release Asset
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            open-cleaner-x86_64-pc-windows-msvc.zip
-            open-cleaner-x86_64-pc-windows-msvc.exe
-            target/release/open-cleaner.exe
+            nullcleaner-x86_64-pc-windows-msvc.zip
+            nullcleaner-x86_64-pc-windows-msvc.exe
+            target/release/nullcleaner.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -17,7 +17,7 @@ impl Drop for RegistrySandboxGuard {
 
 #[test]
 fn registry_targets_scan_and_purge_broken_keys_while_preserving_valid_keys() {
-    let prefix = format!(r"Software\OpenCleanerTest_{}", std::process::id());
+    let prefix = format!(r"Software\nullcleaner_test_{}", std::process::id());
     let _guard = RegistrySandboxGuard {
         prefix: prefix.clone(),
     };
@@ -25,7 +25,7 @@ fn registry_targets_scan_and_purge_broken_keys_while_preserving_valid_keys() {
     let _ = hkcu.delete_subkey_all(&prefix);
 
     let valid_exe = r"C:\Windows\System32\cmd.exe";
-    let missing_exe = r"C:\__open_cleaner_nonexistent_dir_999__\missing_app.exe";
+    let missing_exe = r"C:\__nullcleaner_nonexistent_dir_999__\missing_app.exe";
 
     // 1. reg_app_paths: 1 broken subkey, 1 valid subkey
     let (broken_app, _) = hkcu

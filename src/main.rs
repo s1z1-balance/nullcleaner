@@ -24,11 +24,11 @@ use std::io::{self, BufRead, Write};
 fn print_help() {
     println!(
         r#"
-SYSTEM CLEANER // Open-Cleaner Modular System Suite
-Usage: open-cleaner [OPTIONS]
+nullcleaner
+Usage: nullcleaner [OPTIONS]
 
 Options:
-  --gui                     Launch System Cleaner Native GUI [Default]
+  --gui                     Launch nullcleaner GUI [Default]
   --cli, -i                 Launch interactive terminal menu
   -s, --scan, --dry-run     Run in preview mode (scan only, no deletion)
   -c, --clean               Execute standard file deletion
@@ -225,7 +225,7 @@ fn interactive_menu() {
             run_pipeline(&modules, CleanMode::DryRun, true);
         }
         "Q" => {
-            println!("Exiting System Cleaner.");
+            println!("Exiting nullcleaner.");
         }
         _ => {
             println!("Defaulting to Preview Scan...");

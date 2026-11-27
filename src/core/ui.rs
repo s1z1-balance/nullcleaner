@@ -83,7 +83,7 @@ pub fn render_launcher_header(mode: CleanMode) {
         TerminalTheme::RESET
     );
     println!(
-        "{}│  {}{}◈ SYSTEM CLEANER ◈{}                                                  {}│{}",
+        "{}│  {}{}◈ nullcleaner ◈{}                                                     {}│{}",
         TerminalTheme::FG_BORDER,
         TerminalTheme::BOLD,
         TerminalTheme::ACCENT_CYAN,
@@ -268,7 +268,7 @@ pub fn render_suite_summary(suite: &SuiteReport, mode: CleanMode) {
         TerminalTheme::RESET
     );
     println!(
-        "{}│  {}{}◈ SYSTEM CLEANER // PURGE & AUDIT REPORT ◈{}                       {}│{}",
+        "{}│  {}{}◈ nullcleaner // PURGE & AUDIT REPORT ◈{}                          {}│{}",
         TerminalTheme::FG_BORDER,
         TerminalTheme::BOLD,
         TerminalTheme::ACCENT_EMERALD,

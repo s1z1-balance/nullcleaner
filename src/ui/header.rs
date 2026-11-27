@@ -32,9 +32,9 @@ pub fn render_header(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: &mut bool
         |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
 
-            // Left Branding: OPEN CLEANER
+            // Left branding
             ui.add_space(16.0);
-            let title_text = RichText::new("OPEN CLEANER")
+            let title_text = RichText::new("nullcleaner")
                 .font(egui::FontId::new(16.0, theme::display()))
                 .color(t.ink_strong);
             ui.label(title_text);
@@ -43,10 +43,6 @@ pub fn render_header(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: &mut bool
             widgets::rule(ui, h, *dark_mode);
             ui.add_space(14.0);
 
-            // Tag: FSCLEAR
-            widgets::tag(ui, "FSCLEAR", t.invert_bg, t.invert_fg);
-
-            ui.add_space(12.0);
             widgets::hud(ui, "SYSTEM PRIVACY & CLEANING ENGINE", t.muted);
 
             // Right Action Area

@@ -41,11 +41,11 @@ fn run_powershell(script: &str) -> Result<(), String> {
 /// Returns a human-readable reason when it cannot be created.
 pub fn create_restore_point() -> Result<(), String> {
     if !is_elevated() {
-        return Err("requires administrator privileges — run Open Cleaner elevated".to_string());
+        return Err("requires administrator privileges — run nullcleaner elevated".to_string());
     }
 
     match run_powershell(
-        "Checkpoint-Computer -Description 'open-cleaner — pre-bloatware-removal' -RestorePointType MODIFY_SETTINGS",
+        "Checkpoint-Computer -Description 'nullcleaner — pre-bloatware-removal' -RestorePointType MODIFY_SETTINGS",
     ) {
         Ok(()) => Ok(()),
         Err(err) => {

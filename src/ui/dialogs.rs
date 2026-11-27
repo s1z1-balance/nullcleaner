@@ -684,7 +684,7 @@ impl SystemCleanerApp {
                                 .clicked()
                                 {
                                     let _ = std::process::Command::new("explorer")
-                                        .arg("https://github.com/shafo3i/open-cleaner/releases")
+                                        .arg("https://github.com/s1z1-balance/nullcleaner/releases")
                                         .spawn();
                                     dismiss = true;
                                 }

@@ -1,8 +1,8 @@
 [package]
-name = "open-cleaner"
+name = "nullcleaner"
 version = "0.2.3"
 edition = "2024"
-repository = "https://github.com/shafo3i/open-cleaner"
+repository = "https://github.com/s1z1-balance/nullcleaner"
 
 [features]
 cli = []

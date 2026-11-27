@@ -2,9 +2,9 @@
 
 use serde::Deserialize;
 
-pub const REPO_OWNER: &str = "shafo3i";
-pub const REPO_NAME: &str = "open-cleaner";
-pub const BIN_NAME: &str = "open-cleaner";
+pub const REPO_OWNER: &str = "s1z1-balance";
+pub const REPO_NAME: &str = "nullcleaner";
+pub const BIN_NAME: &str = "nullcleaner";
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct UpdateInfo {
@@ -23,7 +23,7 @@ pub fn check_for_update() -> Option<UpdateInfo> {
 
     let url = format!("https://api.github.com/repos/{REPO_OWNER}/{REPO_NAME}/releases/latest");
     let response = ureq::get(&url)
-        .set("User-Agent", "open-cleaner-updater")
+        .set("User-Agent", "nullcleaner-updater")
         .call()
         .ok()?;
 
@@ -62,11 +62,11 @@ pub fn perform_update() -> Result<bool, String> {
     match try_update_with_target("x86_64-pc-windows-msvc") {
         Ok(res) => Ok(res),
         Err(orig_err) => {
-            // 2. Fallback to direct raw binary asset names (e.g. open-cleaner.exe)
+            // 2. Fallback to direct raw binary asset names (e.g. nullcleaner.exe)
             let direct_target = if cfg!(windows) {
-                "open-cleaner.exe"
+                "nullcleaner.exe"
             } else {
-                "open-cleaner"
+                "nullcleaner"
             };
             try_update_with_target(direct_target).map_err(|_| orig_err)
         }

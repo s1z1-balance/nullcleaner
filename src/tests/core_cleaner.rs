@@ -5,7 +5,7 @@ use crate::core::CleanMode;
 use crate::core::cleaner::{CleanResult, secure_delete_file};
 
 fn temp_test_file(name: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!("open-cleaner-{name}-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("nullcleaner-{name}-{}", std::process::id()));
     let _ = fs::remove_file(&path);
     fs::write(&path, b"test content").expect("create test file");
     path

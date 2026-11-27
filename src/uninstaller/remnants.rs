@@ -349,7 +349,7 @@ fn collect_registry_remnants(
     }
 }
 
-/// Purges the discovered remnants using `open-cleaner`'s core deletion engine (`Standard` or `SecureZero`).
+/// Purges the discovered remnants using `nullcleaner`'s core deletion engine (`Standard` or `SecureZero`).
 pub fn purge_app_remnants(
     remnants: &[AppRemnant],
     mode: CleanMode,

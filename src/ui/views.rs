@@ -19,7 +19,7 @@ pub(crate) struct ViewActions {
 }
 
 impl SystemCleanerApp {
-    /// Renders the multi-category System Cleaner workspace tab.
+    /// Renders the multi-category nullcleaner workspace tab.
     pub(crate) fn render_cleaner_tab(&mut self, ui: &mut Ui) -> ViewActions {
         let mut actions = ViewActions::default();
         let t = Tokens::get(self.dark_mode);

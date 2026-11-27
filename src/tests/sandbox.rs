@@ -28,7 +28,7 @@ impl EnvSandbox {
             .map(|d| d.as_nanos())
             .unwrap_or(0);
         let root = env::temp_dir().join(format!(
-            "open_cleaner_test_{}_{}_{}",
+            "nullcleaner_test_{}_{}_{}",
             suite_name,
             std::process::id(),
             stamp
