@@ -43,6 +43,7 @@ pub fn launch_gui() {
             .with_min_inner_size([1060.0, 600.0])
             .with_decorations(false) // Frameless window: custom 48px header acts as title bar
             .with_transparent(false)
+            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")).expect("valid application icon"))
             .with_title("nullcleaner"),
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             present_mode: eframe::wgpu::PresentMode::AutoNoVsync,
