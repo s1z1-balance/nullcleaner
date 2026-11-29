@@ -37,7 +37,7 @@ Options:
   -z, --secure              Execute secure data sanitization (zero-fill wipe)
   -m, --module <NAME|ID>    Target specific module:
                               1, fs, filesystem    File System Purifier
-                              2, browser           Browser Privacy Eraser
+                              2, browser           Browser Cache Cleaner
                               3, registry          Registry Analyzer & Verifier
                               privacy, graphics, apps, devtools
                               all                  Run all modules sequentially [Default]
@@ -188,7 +188,7 @@ fn interactive_menu() {
         TerminalTheme::RESET
     );
     println!(
-        "    {} [2]{} Purge Browser Privacy Only",
+        "    {} [2]{} Clean Browser Caches",
         TerminalTheme::FG_WHITE,
         TerminalTheme::RESET
     );

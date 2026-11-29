@@ -7,6 +7,7 @@ A Windows cleanup utility built with Rust and egui. Scan temporary files and pri
 ## Features
 
 - Scan and clean Windows, browser, application, developer-tool, graphics, and privacy caches.
+- Browser cleanup preserves cookies, bookmarks, history, sessions, and service worker storage.
 - Inspect registry entries and optionally back up keys before removing them.
 - Uninstall Win32 and AppX applications and inspect leftover files and registry entries.
 - Review preinstalled apps and policies by risk level before selecting them for removal.

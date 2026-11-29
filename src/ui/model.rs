@@ -350,40 +350,8 @@ pub fn initial_targets() -> Vec<TargetItem> {
             checked: true,
         },
         TargetItem {
-            id: "br_chrome_cookies",
-            number: "20",
-            color: Color32::from_rgb(0x43, 0xa0, 0x47), // Green
-            name_prefix: "Chrome",
-            name_suffix: "Cookies",
-            tagline: "Network credentials & session tokens",
-            sub_tagline: "Chrome\\User Data\\Network\\Cookies",
-            category: "browsers",
-            scope: "Chrome\\Cookies",
-            size: "8 MB".to_string(),
-            count: "4 files".to_string(),
-            raw_bytes: 8388608,
-            status: TargetStatus::Available,
-            checked: true,
-        },
-        TargetItem {
-            id: "br_chrome_history",
-            number: "21",
-            color: Color32::from_rgb(0x00, 0xac, 0xc1), // Cyan
-            name_prefix: "Chrome",
-            name_suffix: "History",
-            tagline: "Navigation history & top sites",
-            sub_tagline: "Chrome\\User Data\\Default\\History",
-            category: "browsers",
-            scope: "Chrome\\History",
-            size: "24 MB".to_string(),
-            count: "6 files".to_string(),
-            raw_bytes: 25165824,
-            status: TargetStatus::Available,
-            checked: true,
-        },
-        TargetItem {
             id: "br_edge_cache",
-            number: "22",
+            number: "20",
             color: Color32::from_rgb(0x00, 0x83, 0x8f), // Dark Teal
             name_prefix: "Edge",
             name_suffix: "Cache",
@@ -398,40 +366,8 @@ pub fn initial_targets() -> Vec<TargetItem> {
             checked: true,
         },
         TargetItem {
-            id: "br_edge_cookies",
-            number: "23",
-            color: Color32::from_rgb(0x2e, 0x7d, 0x32), // Forest Green
-            name_prefix: "Edge",
-            name_suffix: "Cookies",
-            tagline: "Edge cookies & tracker tokens",
-            sub_tagline: "Edge\\User Data\\Network\\Cookies",
-            category: "browsers",
-            scope: "Edge\\Cookies",
-            size: "6 MB".to_string(),
-            count: "3 files".to_string(),
-            raw_bytes: 6291456,
-            status: TargetStatus::Available,
-            checked: true,
-        },
-        TargetItem {
-            id: "br_edge_history",
-            number: "24",
-            color: Color32::from_rgb(0x02, 0x77, 0xbd), // Ocean Blue
-            name_prefix: "Edge",
-            name_suffix: "History",
-            tagline: "Microsoft Edge browsing history & top sites",
-            sub_tagline: "Edge\\User Data\\Default\\History",
-            category: "browsers",
-            scope: "Edge\\History",
-            size: "18 MB".to_string(),
-            count: "6 files".to_string(),
-            raw_bytes: 18874368,
-            status: TargetStatus::Available,
-            checked: true,
-        },
-        TargetItem {
             id: "br_firefox_cache",
-            number: "25",
+            number: "21",
             color: Color32::from_rgb(0xef, 0x6c, 0x00), // Flame Orange
             name_prefix: "Firefox",
             name_suffix: "Cache",
@@ -446,40 +382,8 @@ pub fn initial_targets() -> Vec<TargetItem> {
             checked: true,
         },
         TargetItem {
-            id: "br_firefox_cookies",
-            number: "26",
-            color: Color32::from_rgb(0xc2, 0x18, 0x5b), // Berry
-            name_prefix: "Firefox",
-            name_suffix: "Cookies",
-            tagline: "Firefox cookies.sqlite database",
-            sub_tagline: "Firefox\\Profiles\\*\\cookies.sqlite",
-            category: "browsers",
-            scope: "Firefox\\cookies.sqlite",
-            size: "4 MB".to_string(),
-            count: "3 files".to_string(),
-            raw_bytes: 4194304,
-            status: TargetStatus::Available,
-            checked: true,
-        },
-        TargetItem {
-            id: "br_firefox_history",
-            number: "27",
-            color: Color32::from_rgb(0xd8, 0x43, 0x15), // Deep Orange
-            name_prefix: "Firefox",
-            name_suffix: "History",
-            tagline: "Firefox places.sqlite, favicons & session backups",
-            sub_tagline: "Firefox\\Profiles\\*\\places.sqlite",
-            category: "browsers",
-            scope: "Firefox\\places.sqlite & Sessions",
-            size: "15 MB".to_string(),
-            count: "8 files".to_string(),
-            raw_bytes: 15728640,
-            status: TargetStatus::Available,
-            checked: true,
-        },
-        TargetItem {
             id: "br_opera_cache",
-            number: "28",
+            number: "22",
             color: Color32::from_rgb(0xe5, 0x39, 0x35), // Opera Crimson Red
             name_prefix: "Opera",
             name_suffix: "Cache",
@@ -494,40 +398,8 @@ pub fn initial_targets() -> Vec<TargetItem> {
             checked: true,
         },
         TargetItem {
-            id: "br_opera_cookies",
-            number: "29",
-            color: Color32::from_rgb(0xad, 0x14, 0x57), // Ruby Red
-            name_prefix: "Opera",
-            name_suffix: "Cookies",
-            tagline: "Opera & Opera GX network cookies & trust tokens",
-            sub_tagline: "Opera Software\\Opera Stable\\Default\\Network\\Cookies",
-            category: "browsers",
-            scope: "Opera\\Cookies",
-            size: "2 MB".to_string(),
-            count: "4 files".to_string(),
-            raw_bytes: 2097152,
-            status: TargetStatus::Available,
-            checked: true,
-        },
-        TargetItem {
-            id: "br_opera_history",
-            number: "30",
-            color: Color32::from_rgb(0xc6, 0x28, 0x28), // Scarlet Red
-            name_prefix: "Opera",
-            name_suffix: "History",
-            tagline: "Opera & Opera GX navigation history & shortcuts",
-            sub_tagline: "Opera Software\\Opera Stable\\Default\\History",
-            category: "browsers",
-            scope: "Opera\\History & Shortcuts",
-            size: "6 MB".to_string(),
-            count: "6 files".to_string(),
-            raw_bytes: 6291456,
-            status: TargetStatus::Available,
-            checked: true,
-        },
-        TargetItem {
             id: "br_brave_cache",
-            number: "31",
+            number: "23",
             color: Color32::from_rgb(0xff, 0x57, 0x22), // Brave Lion Orange
             name_prefix: "Brave",
             name_suffix: "Cache",
@@ -542,40 +414,8 @@ pub fn initial_targets() -> Vec<TargetItem> {
             checked: true,
         },
         TargetItem {
-            id: "br_brave_cookies",
-            number: "32",
-            color: Color32::from_rgb(0xf4, 0x51, 0x1e), // Deep Tangelo
-            name_prefix: "Brave",
-            name_suffix: "Cookies",
-            tagline: "Brave Browser network cookies & tokens",
-            sub_tagline: "Brave-Browser\\User Data\\Default\\Network\\Cookies",
-            category: "browsers",
-            scope: "Brave\\Cookies",
-            size: "0 B".to_string(),
-            count: "0 files".to_string(),
-            raw_bytes: 0,
-            status: TargetStatus::Cleaned,
-            checked: true,
-        },
-        TargetItem {
-            id: "br_brave_history",
-            number: "33",
-            color: Color32::from_rgb(0xe6, 0x4a, 0x19), // Rust Orange
-            name_prefix: "Brave",
-            name_suffix: "History",
-            tagline: "Brave Browser navigation history & top sites",
-            sub_tagline: "Brave-Browser\\User Data\\Default\\History",
-            category: "browsers",
-            scope: "Brave\\History",
-            size: "0 B".to_string(),
-            count: "0 files".to_string(),
-            raw_bytes: 0,
-            status: TargetStatus::Cleaned,
-            checked: true,
-        },
-        TargetItem {
             id: "br_vivaldi_cache",
-            number: "34",
+            number: "24",
             color: Color32::from_rgb(0xd3, 0x2f, 0x2f), // Vivaldi Crimson
             name_prefix: "Vivaldi",
             name_suffix: "Cache",
@@ -589,42 +429,10 @@ pub fn initial_targets() -> Vec<TargetItem> {
             status: TargetStatus::Cleaned,
             checked: true,
         },
-        TargetItem {
-            id: "br_vivaldi_cookies",
-            number: "35",
-            color: Color32::from_rgb(0xb7, 0x1c, 0x1c), // Dark Crimson
-            name_prefix: "Vivaldi",
-            name_suffix: "Cookies",
-            tagline: "Vivaldi Browser network cookies & tokens",
-            sub_tagline: "Vivaldi\\User Data\\Default\\Network\\Cookies",
-            category: "browsers",
-            scope: "Vivaldi\\Cookies",
-            size: "0 B".to_string(),
-            count: "0 files".to_string(),
-            raw_bytes: 0,
-            status: TargetStatus::Cleaned,
-            checked: true,
-        },
-        TargetItem {
-            id: "br_vivaldi_history",
-            number: "36",
-            color: Color32::from_rgb(0x88, 0x0e, 0x4f), // Burgundy
-            name_prefix: "Vivaldi",
-            name_suffix: "History",
-            tagline: "Vivaldi Browser navigation history & shortcuts",
-            sub_tagline: "Vivaldi\\User Data\\Default\\History",
-            category: "browsers",
-            scope: "Vivaldi\\History",
-            size: "0 B".to_string(),
-            count: "0 files".to_string(),
-            raw_bytes: 0,
-            status: TargetStatus::Cleaned,
-            checked: true,
-        },
         // Windows Privacy & Activity Traces
         TargetItem {
             id: "priv_activity_history",
-            number: "37",
+            number: "25",
             color: Color32::from_rgb(0x00, 0x79, 0x6b), // Deep Teal
             name_prefix: "Activity",
             name_suffix: "History",
@@ -640,7 +448,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "priv_rdp_cache",
-            number: "38",
+            number: "26",
             color: Color32::from_rgb(0x00, 0x89, 0x7b), // Teal
             name_prefix: "Remote Desktop",
             name_suffix: "Bitmap Cache",
@@ -656,7 +464,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "priv_explorer_history",
-            number: "39",
+            number: "27",
             color: Color32::from_rgb(0x8e, 0x24, 0xaa), // Royal Purple
             name_prefix: "Explorer",
             name_suffix: "History",
@@ -673,7 +481,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         // Graphics, Shader & Media Caches
         TargetItem {
             id: "gfx_intel_vulkan_shaders",
-            number: "40",
+            number: "28",
             color: Color32::from_rgb(0x02, 0x88, 0xd1), // Intel Blue
             name_prefix: "Intel & Vulkan",
             name_suffix: "Shaders",
@@ -689,7 +497,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "gfx_windows_photos_cache",
-            number: "41",
+            number: "29",
             color: Color32::from_rgb(0x26, 0xa6, 0x9a), // Media Teal
             name_prefix: "Windows Photos",
             name_suffix: "Media Cache",
@@ -706,7 +514,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         // Desktop Application Caches & Logs
         TargetItem {
             id: "app_steam_cache",
-            number: "42",
+            number: "30",
             color: Color32::from_rgb(0x15, 0x65, 0xc0), // Steam Navy Blue
             name_prefix: "Steam",
             name_suffix: "Client Cache",
@@ -722,7 +530,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "app_epic_games_cache",
-            number: "43",
+            number: "31",
             color: Color32::from_rgb(0x45, 0x5a, 0x64), // Epic Slate Grey
             name_prefix: "Epic Games",
             name_suffix: "Webcache",
@@ -738,7 +546,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "app_zoom_cache",
-            number: "44",
+            number: "32",
             color: Color32::from_rgb(0x02, 0x88, 0xd1), // Zoom Sky Blue
             name_prefix: "Zoom",
             name_suffix: "Logs & WebView",
@@ -754,7 +562,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "app_onedrive_office_logs",
-            number: "45",
+            number: "33",
             color: Color32::from_rgb(0x19, 0x76, 0xd2), // OneDrive Blue
             name_prefix: "OneDrive & Office",
             name_suffix: "Diagnostics",
@@ -770,7 +578,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "app_discord_cache",
-            number: "46",
+            number: "34",
             color: Color32::from_rgb(0x5c, 0x6b, 0xc0), // Discord Blurple
             name_prefix: "Discord",
             name_suffix: "Client Cache",
@@ -786,7 +594,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "app_teams_slack_cache",
-            number: "47",
+            number: "35",
             color: Color32::from_rgb(0x7e, 0x57, 0xc2), // Teams Violet
             name_prefix: "Teams & Slack",
             name_suffix: "Workspaces",
@@ -802,7 +610,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "app_spotify_cache",
-            number: "48",
+            number: "36",
             color: Color32::from_rgb(0x2e, 0x7d, 0x32), // Spotify Green
             name_prefix: "Spotify",
             name_suffix: "Media Cache",
@@ -818,7 +626,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "app_windows_widgets_store",
-            number: "49",
+            number: "37",
             color: Color32::from_rgb(0x00, 0x97, 0xa7), // Windows Store Cyan
             name_prefix: "Widgets & Store",
             name_suffix: "WebView Cache",
@@ -835,7 +643,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         // Developer & AI Toolchain Caches
         TargetItem {
             id: "dev_node_cache",
-            number: "50",
+            number: "38",
             color: Color32::from_rgb(0x43, 0xa0, 0x47), // Node.js Green
             name_prefix: "Node.js",
             name_suffix: "Package Cache",
@@ -851,7 +659,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "dev_python_cache",
-            number: "51",
+            number: "39",
             color: Color32::from_rgb(0x02, 0x88, 0xd1), // Python Blue
             name_prefix: "Python",
             name_suffix: "pip & uv Cache",
@@ -867,7 +675,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "dev_gradle_maven_cache",
-            number: "52",
+            number: "40",
             color: Color32::from_rgb(0x00, 0x89, 0x7b), // Gradle Teal
             name_prefix: "Gradle",
             name_suffix: "Build Cache",
@@ -883,7 +691,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "dev_jetbrains_cache",
-            number: "53",
+            number: "41",
             color: Color32::from_rgb(0xd8, 0x1b, 0x60), // JetBrains Magenta
             name_prefix: "JetBrains",
             name_suffix: "IDE Caches",
@@ -899,7 +707,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "dev_nuget_dotnet_cache",
-            number: "54",
+            number: "42",
             color: Color32::from_rgb(0x5e, 0x35, 0xb1), // .NET Purple
             name_prefix: ".NET NuGet",
             name_suffix: "HTTP Cache",
@@ -915,7 +723,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "dev_vscode_cursor_cache",
-            number: "55",
+            number: "43",
             color: Color32::from_rgb(0x1e, 0x88, 0xe5), // VS Code Blue
             name_prefix: "VS Code & Cursor",
             name_suffix: "IDE Cache",
@@ -931,7 +739,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "dev_cargo_rust_cache",
-            number: "56",
+            number: "44",
             color: Color32::from_rgb(0xf4, 0x51, 0x1e), // Rust Orange
             name_prefix: "Rust Cargo",
             name_suffix: "Crate Cache",
@@ -947,7 +755,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "dev_ai_models_cache",
-            number: "57",
+            number: "45",
             color: Color32::from_rgb(0xff, 0x8f, 0x00), // HuggingFace Amber
             name_prefix: "AI & Headless",
             name_suffix: "Model Cache",
@@ -964,7 +772,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         // Registry Integrity (Strict Verification)
         TargetItem {
             id: "reg_app_paths",
-            number: "58",
+            number: "46",
             color: Color32::from_rgb(0x5e, 0x35, 0xb1), // Deep Violet
             name_prefix: "App",
             name_suffix: "Paths",
@@ -980,7 +788,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "reg_mui_cache",
-            number: "59",
+            number: "47",
             color: Color32::from_rgb(0x39, 0x49, 0xab), // Indigo
             name_prefix: "Shell",
             name_suffix: "MuiCache",
@@ -996,7 +804,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "reg_startup",
-            number: "60",
+            number: "48",
             color: Color32::from_rgb(0x00, 0x89, 0x7b), // Teal
             name_prefix: "Startup",
             name_suffix: "Run",
@@ -1012,7 +820,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "reg_appcompat_store",
-            number: "61",
+            number: "49",
             color: Color32::from_rgb(0x7b, 0x1f, 0xa2), // Royal Purple
             name_prefix: "AppCompat",
             name_suffix: "Store",
@@ -1028,7 +836,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "reg_run_mru",
-            number: "62",
+            number: "50",
             color: Color32::from_rgb(0x19, 0x76, 0xd2), // Cobalt Blue
             name_prefix: "Explorer",
             name_suffix: "Run & TypedMRU",
@@ -1044,7 +852,7 @@ pub fn initial_targets() -> Vec<TargetItem> {
         },
         TargetItem {
             id: "reg_opensave_mru",
-            number: "63",
+            number: "51",
             color: Color32::from_rgb(0x00, 0x97, 0xa7), // Slate Cyan
             name_prefix: "ComDlg32",
             name_suffix: "OpenSave MRU",
@@ -1055,6 +863,22 @@ pub fn initial_targets() -> Vec<TargetItem> {
             size: "38 Keys".to_string(),
             count: "38 keys".to_string(),
             raw_bytes: 38,
+            status: TargetStatus::Guarded,
+            checked: true,
+        },
+        TargetItem {
+            id: "reg_context_menu",
+            number: "52",
+            color: Color32::from_rgb(0x39, 0x49, 0xab),
+            name_prefix: "Context",
+            name_suffix: "Menu",
+            tagline: "Broken context menu commands and handlers",
+            sub_tagline: "HKCU & HKLM\\Software\\Classes",
+            category: "registry",
+            scope: "Context menu",
+            size: "0 Keys".to_string(),
+            count: "0 keys".to_string(),
+            raw_bytes: 0,
             status: TargetStatus::Guarded,
             checked: true,
         },

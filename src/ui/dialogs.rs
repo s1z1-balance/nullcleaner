@@ -554,7 +554,7 @@ impl SystemCleanerApp {
                                                 |ui| {
                                                     let (mode_str, mode_col) =
                                                         if self.secure_wipe {
-                                                            ("DOD 0x00 ZERO-FILL", t.warn)
+                                                            ("ZERO OVERWRITE", t.warn)
                                                         } else {
                                                             (
                                                                 "STANDARD + POSIX UNLINK",

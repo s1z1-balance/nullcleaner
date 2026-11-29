@@ -39,27 +39,12 @@ pub fn render_logs_view(
 
     ui.add_space(14.0);
 
-    let mut records = vec![
-        AuditLogEntry::new(
-            "INFO",
-            "SESSION",
-            "ENGINE INITIALIZED",
-            "nullcleaner core engine loaded with high-precision Windows filesystem driver.",
-        ),
-        AuditLogEntry::new(
-            "INFO",
-            "SECURITY",
-            "DOD 0x00 ZERO-FILL ARMED",
-            "DoD 5220.22-M zero-fill sanitized file wipe handler verified and ready.",
-        ),
-        AuditLogEntry::new("AUDIT", "SCAN", "AUDIT COMPLETED", status_text),
-        AuditLogEntry::new(
-            "VERIFY",
-            "KERNEL",
-            "PRIVILEGE CHECK",
-            "Running under current user privileges. Elevated operations prompt Windows UAC as required.",
-        ),
-    ];
+    let mut records = vec![AuditLogEntry::new(
+        "INFO",
+        "SESSION",
+        "CURRENT STATUS",
+        status_text,
+    )];
     records.extend(entries.iter().cloned());
 
     let card_w = ui.available_width() - 40.0;

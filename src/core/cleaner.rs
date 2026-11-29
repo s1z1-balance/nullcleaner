@@ -5,7 +5,7 @@ use std::time::{Duration, SystemTime};
 
 use super::{CleanMode, ModuleReport};
 
-const CHUNK_SIZE: usize = 64 * 1024; // 64 KB overwrite buffer
+const CHUNK_SIZE: usize = 64 * 1024;
 
 /// Policy options controlling age filtering, path exclusions, and reboot-deferred deletion.
 #[derive(Debug, Clone, Default)]
@@ -270,7 +270,6 @@ pub fn secure_delete_file_with_options(
         return CleanResult::DryRunFound(file_size);
     }
 
-    // Handle Windows Read-Only file attribute if present
     if is_readonly {
         let mut permissions = metadata.permissions();
         #[allow(clippy::permissions_set_readonly_false)]
@@ -278,12 +277,10 @@ pub fn secure_delete_file_with_options(
         let _ = fs::set_permissions(path, permissions);
     }
 
-    // Optional secure data sanitization (zero-fill wipe before unlink)
     if mode == CleanMode::SecureZero
         && file_size > 0
         && let Err(e) = sanitize_file_data(path, file_size)
     {
-        // If sanitization fails due to access/lock, return appropriate skipped result
         let mapped = map_io_error(e, file_size);
         #[cfg(windows)]
         if schedule_reboot
@@ -333,7 +330,6 @@ fn sanitize_file_data(path: &Path, total_bytes: u64) -> io::Result<()> {
     Ok(())
 }
 
-/// Translates OS I/O error into gracefully categorized CleanResult
 fn map_io_error(err: io::Error, file_size: u64) -> CleanResult {
     let raw_os_err = err.raw_os_error().unwrap_or(0);
 
@@ -405,6 +401,69 @@ fn process_file_entry(
         }
         CleanResult::Failed(size, err) => report.record_failed(path, size, err, category_desc),
     }
+}
+
+fn process_secure_batch(
+    files: &mut Vec<(PathBuf, fs::Metadata)>,
+    schedule_reboot: bool,
+    report: &mut ModuleReport,
+    category_desc: &str,
+) {
+    if files.len() < 4 {
+        for (path, metadata) in files.drain(..) {
+            process_file_entry(
+                path,
+                &metadata,
+                CleanMode::SecureZero,
+                schedule_reboot,
+                report,
+                category_desc,
+            );
+        }
+        return;
+    }
+    let workers = files.len().min(4);
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let skip_details = report.skip_details;
+    let module_name = &report.module_name;
+    let results = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                let files = &*files;
+                let next = &next;
+                scope.spawn(move || {
+                    let mut local = if skip_details {
+                        ModuleReport::summary_only(module_name)
+                    } else {
+                        ModuleReport::new(module_name)
+                    };
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some((path, metadata)) = files.get(index) else {
+                            break;
+                        };
+                        process_file_entry(
+                            path.clone(),
+                            metadata,
+                            CleanMode::SecureZero,
+                            schedule_reboot,
+                            &mut local,
+                            category_desc,
+                        );
+                    }
+                    local
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    for local in results {
+        report.merge(local);
+    }
+    files.clear();
 }
 
 /// Recursively cleans directory contents based on an optional filename predicate.
@@ -490,6 +549,7 @@ fn clean_directory_prepared<F>(
         }
     };
 
+    let mut secure_files = Vec::new();
     for entry_res in entries {
         let entry = match entry_res {
             Ok(entry) => entry,
@@ -533,6 +593,18 @@ fn clean_directory_prepared<F>(
             && prepared.is_old_enough(&metadata)
             && filter(&path)
         {
+            if mode == CleanMode::SecureZero {
+                secure_files.push((path, metadata));
+                if secure_files.len() >= 64 {
+                    process_secure_batch(
+                        &mut secure_files,
+                        prepared.schedule_locked_on_reboot,
+                        report,
+                        category_desc,
+                    );
+                }
+                continue;
+            }
             process_file_entry(
                 path,
                 &metadata,
@@ -544,6 +616,12 @@ fn clean_directory_prepared<F>(
         }
     }
 
+    process_secure_batch(
+        &mut secure_files,
+        prepared.schedule_locked_on_reboot,
+        report,
+        category_desc,
+    );
     if !preserve_root && !mode.is_dry_run() {
         let _ = fs::remove_dir(dir_path);
     }
@@ -623,6 +701,7 @@ pub fn clean_directory_contents_parallel_with_options<F>(
     };
 
     let mut subdirs = Vec::new();
+    let mut secure_files = Vec::new();
     for entry_res in entries {
         let entry = match entry_res {
             Ok(entry) => entry,
@@ -649,6 +728,18 @@ pub fn clean_directory_contents_parallel_with_options<F>(
             && prepared.is_old_enough(&metadata)
             && filter(&path)
         {
+            if mode == CleanMode::SecureZero {
+                secure_files.push((path, metadata));
+                if secure_files.len() >= 64 {
+                    process_secure_batch(
+                        &mut secure_files,
+                        prepared.schedule_locked_on_reboot,
+                        report,
+                        category_desc,
+                    );
+                }
+                continue;
+            }
             process_file_entry(
                 path,
                 &metadata,
@@ -660,6 +751,12 @@ pub fn clean_directory_contents_parallel_with_options<F>(
         }
     }
 
+    process_secure_batch(
+        &mut secure_files,
+        prepared.schedule_locked_on_reboot,
+        report,
+        category_desc,
+    );
     if subdirs.len() >= 2 {
         use std::sync::Mutex;
         use std::sync::atomic::{AtomicUsize, Ordering};

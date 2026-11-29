@@ -43,6 +43,34 @@ fn secure_zero_wipes_and_removes_file() {
 }
 
 #[test]
+fn secure_zero_cleans_directory_batches_and_reports_bytes() {
+    use crate::core::ModuleReport;
+    use crate::core::cleaner::{CleanOptions, clean_directory_contents_with_options};
+
+    let root =
+        std::env::temp_dir().join(format!("nullcleaner-secure-batch-{}", std::process::id()));
+    fs::create_dir_all(&root).expect("create test directory");
+    for index in 0..70 {
+        fs::write(root.join(format!("{index}.tmp")), b"test content").expect("create file");
+    }
+    let mut report = ModuleReport::new("secure batch");
+    clean_directory_contents_with_options(
+        &root,
+        true,
+        true,
+        &|_| true,
+        CleanMode::SecureZero,
+        &CleanOptions::default(),
+        &mut report,
+        "test",
+    );
+    assert_eq!(report.items_cleaned, 70);
+    assert_eq!(report.bytes_reclaimed, 840);
+    assert_eq!(fs::read_dir(&root).expect("read directory").count(), 0);
+    fs::remove_dir(root).expect("cleanup test directory");
+}
+
+#[test]
 fn clean_options_respect_exclusions_and_min_age_and_serialize_json() {
     use crate::core::cleaner::{CleanOptions, clean_directory_contents_with_options};
     use crate::core::{ModuleReport, SuiteReport};

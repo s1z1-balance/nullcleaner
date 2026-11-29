@@ -16,6 +16,47 @@ impl Drop for RegistrySandboxGuard {
 }
 
 #[test]
+fn context_menu_removes_only_missing_commands_and_handlers() {
+    let prefix = format!(r"Software\nullcleaner_context_test_{}", std::process::id());
+    let _guard = RegistrySandboxGuard {
+        prefix: prefix.clone(),
+    };
+    let root = RegKey::predef(HKEY_CURRENT_USER);
+    let base = format!(r"{prefix}\Software\Classes\*\shell");
+    for (name, command) in [
+        ("broken", r"C:\__nullcleaner_missing__\app.exe"),
+        ("valid", r"C:\Windows\System32\cmd.exe"),
+    ] {
+        let (key, _) = root
+            .create_subkey(format!(r"{base}\{name}\command"))
+            .unwrap();
+        key.set_value("", &command).unwrap();
+    }
+    let handlers = format!(r"{prefix}\Software\Classes\*\shellex\ContextMenuHandlers");
+    let (missing, _) = root.create_subkey(format!(r"{handlers}\missing")).unwrap();
+    missing
+        .set_value("", &"{11111111-1111-1111-1111-111111111111}")
+        .unwrap();
+    let (valid, _) = root.create_subkey(format!(r"{handlers}\valid")).unwrap();
+    valid
+        .set_value("", &"{22222222-2222-2222-2222-222222222222}")
+        .unwrap();
+    root.create_subkey(format!(
+        r"{prefix}\Software\Classes\CLSID\{{22222222-2222-2222-2222-222222222222}}"
+    ))
+    .unwrap();
+    let analyzer = RegistryAnalyzer::with_prefix(&prefix);
+    let mut scan = ModuleReport::new("context");
+    analyzer.audit_context_menu(CleanMode::DryRun, &mut scan);
+    assert_eq!(scan.items_scanned, 2);
+    let mut report = ModuleReport::new("context");
+    analyzer.audit_context_menu(CleanMode::Standard, &mut report);
+    assert_eq!(report.items_cleaned, 2);
+    assert!(root.open_subkey(format!(r"{base}\valid")).is_ok());
+    assert!(root.open_subkey(format!(r"{handlers}\valid")).is_ok());
+}
+
+#[test]
 fn registry_targets_scan_and_purge_broken_keys_while_preserving_valid_keys() {
     let prefix = format!(r"Software\nullcleaner_test_{}", std::process::id());
     let _guard = RegistrySandboxGuard {
@@ -255,7 +296,8 @@ fn registry_backup_hklm_openwith_and_startup_manager_work() {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let _ = hkcu.delete_subkey_all(&prefix);
 
-    let backup_dir = std::env::temp_dir().join(format!("open-cleaner-regbak-{}", std::process::id()));
+    let backup_dir =
+        std::env::temp_dir().join(format!("open-cleaner-regbak-{}", std::process::id()));
     let _ = fs::remove_dir_all(&backup_dir);
 
     let missing_exe = r"C:\__open_cleaner_nonexistent_dir_999__\ghost.exe";
@@ -279,10 +321,16 @@ fn registry_backup_hklm_openwith_and_startup_manager_work() {
         ))
         .expect("create FirewallRules");
     fw_key
-        .set_value("BrokenRule", &format!("v2.30|Action=Allow|App={missing_exe}|Name=Ghost|"))
+        .set_value(
+            "BrokenRule",
+            &format!("v2.30|Action=Allow|App={missing_exe}|Name=Ghost|"),
+        )
         .expect("set BrokenRule");
     fw_key
-        .set_value("ValidRule", &format!("v2.30|Action=Allow|App={valid_exe}|Name=Cmd|"))
+        .set_value(
+            "ValidRule",
+            &format!("v2.30|Action=Allow|App={valid_exe}|Name=Cmd|"),
+        )
         .expect("set ValidRule");
     drop(fw_key);
 
@@ -298,13 +346,25 @@ fn registry_backup_hklm_openwith_and_startup_manager_work() {
     drop(run_key);
 
     let items_before = list_startup_items(&prefix);
-    assert!(items_before.iter().any(|i| i.name == "SampleApp" && i.enabled));
+    assert!(
+        items_before
+            .iter()
+            .any(|i| i.name == "SampleApp" && i.enabled)
+    );
     set_startup_enabled(&prefix, "SampleApp", false).expect("disable startup");
     let items_disabled = list_startup_items(&prefix);
-    assert!(items_disabled.iter().any(|i| i.name == "SampleApp" && !i.enabled));
+    assert!(
+        items_disabled
+            .iter()
+            .any(|i| i.name == "SampleApp" && !i.enabled)
+    );
     set_startup_enabled(&prefix, "SampleApp", true).expect("enable startup");
     let items_enabled = list_startup_items(&prefix);
-    assert!(items_enabled.iter().any(|i| i.name == "SampleApp" && i.enabled));
+    assert!(
+        items_enabled
+            .iter()
+            .any(|i| i.name == "SampleApp" && i.enabled)
+    );
 
     // Clean with .reg backup enabled
     let analyzer = RegistryAnalyzer::with_prefix(&prefix).with_backup_dir(&backup_dir);

@@ -85,11 +85,22 @@ pub(crate) struct TargetReport {
 fn target_priority_weight(id: &str) -> u8 {
     match id {
         "fs_user_temp" | "dev_node_cache" | "dev_gradle_maven_cache" | "dev_jetbrains_cache" => 100,
-        "br_chrome_cache" | "br_edge_cache" | "br_firefox_cache" | "br_brave_cache"
-        | "br_opera_cache" | "app_discord_cache" | "app_steam_cache" | "app_spotify_cache"
+        "br_chrome_cache"
+        | "br_edge_cache"
+        | "br_firefox_cache"
+        | "br_brave_cache"
+        | "br_opera_cache"
+        | "app_discord_cache"
+        | "app_steam_cache"
+        | "app_spotify_cache"
         | "app_teams_slack_cache" => 90,
-        "fs_win_temp" | "fs_wu_download" | "fs_inet_cache" | "gfx_gpu_shaders"
-        | "dev_vscode_cursor_cache" | "dev_cargo_rust_cache" | "dev_ai_models_cache" => 80,
+        "fs_win_temp"
+        | "fs_wu_download"
+        | "fs_inet_cache"
+        | "gfx_gpu_shaders"
+        | "dev_vscode_cursor_cache"
+        | "dev_cargo_rust_cache"
+        | "dev_ai_models_cache" => 80,
         _ if id.ends_with("_cache") => 60,
         _ if id.starts_with("reg_") => 20,
         _ => 40,
@@ -311,7 +322,7 @@ impl SystemCleanerApp {
         });
     }
 
-    /// Spawns worker threads to execute file unlink or DoD zero-fill purge across queued targets.
+    /// Spawns worker threads to clean the selected targets.
     pub(crate) fn run_purge(&mut self, target_ids: Vec<String>) {
         if self.is_purging || target_ids.is_empty() {
             return;
@@ -346,8 +357,7 @@ impl SystemCleanerApp {
 
         let tx = self.tx.clone();
         let mut targets_to_clean = target_ids;
-        targets_to_clean
-            .sort_by(|a, b| target_priority_weight(b).cmp(&target_priority_weight(a)));
+        targets_to_clean.sort_by(|a, b| target_priority_weight(b).cmp(&target_priority_weight(a)));
 
         thread::spawn(move || {
             let start = Instant::now();
@@ -490,7 +500,7 @@ impl SystemCleanerApp {
                     let all_registry = target_reports.iter().all(|r| r.id.starts_with("reg_"));
                     if all_registry {
                         self.metrics.status_text = format!(
-                            "PURGE COMPLETE: {} REGISTRY TARGET(S) PURIFIED ({} KEYS REMOVED)",
+                            "CLEANUP COMPLETE: {} REGISTRY TARGET(S), {} KEYS REMOVED",
                             reclaimed_targets, total_cleaned
                         );
                     } else {
@@ -549,8 +559,10 @@ impl SystemCleanerApp {
                 }
                 WorkerResult::AppIconsLoaded { icons } => {
                     if self.active_tab == AppTab::Uninstaller {
-                        let mut map: std::collections::HashMap<String, Option<Arc<egui::ColorImage>>> =
-                            icons.into_iter().collect();
+                        let mut map: std::collections::HashMap<
+                            String,
+                            Option<Arc<egui::ColorImage>>,
+                        > = icons.into_iter().collect();
                         for app in &mut self.uninstaller_state.apps {
                             if !self.uninstaller_state.icon_cache.contains_key(&app.id)
                                 && let Some(img) = map.remove(&app.id)

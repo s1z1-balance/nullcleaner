@@ -185,11 +185,8 @@ pub fn default_registry_backup_dir() -> Option<PathBuf> {
 
 fn is_elevated() -> bool {
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
-    hklm.open_subkey_with_flags(
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion",
-        KEY_SET_VALUE,
-    )
-    .is_ok()
+    hklm.open_subkey_with_flags(r"SOFTWARE\Microsoft\Windows\CurrentVersion", KEY_SET_VALUE)
+        .is_ok()
 }
 
 fn ends_with_exe_or_dll(s: &str) -> bool {
@@ -240,7 +237,7 @@ impl RegistryAnalyzer {
         }
     }
 
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn with_prefix(prefix: impl Into<String>) -> Self {
         Self {
             root_prefix: Some(prefix.into()),
@@ -333,13 +330,6 @@ impl RegistryAnalyzer {
         }
     }
 
-    /// Checks whether a local drive letter exists before flagging a path as orphaned
-    /// (prevents false positives for disconnected USB/network drives)
-    #[allow(dead_code)]
-    fn is_fixed_drive_present(path: &Path) -> bool {
-        DriveCache::default().is_present(path)
-    }
-
     /// 1. Audits App Paths in HKCU for uninstalled executables
     pub fn audit_app_paths(&self, mode: CleanMode, report: &mut ModuleReport) {
         let mut backup = self.backup_dir.as_ref().map(|_| RegistryBackup::default());
@@ -401,7 +391,10 @@ impl RegistryAnalyzer {
                         report.record_scanned(PathBuf::from(&default_val), 1, desc);
                     } else {
                         if let Some(ref mut b) = backup {
-                            b.record_subkey(&format!(r"{hive_name}\{app_paths_subkey}\{subkey_name}"), &sub);
+                            b.record_subkey(
+                                &format!(r"{hive_name}\{app_paths_subkey}\{subkey_name}"),
+                                &sub,
+                            );
                         }
                         drop(sub);
                         match app_paths_key.delete_subkey_all(&subkey_name) {
@@ -550,7 +543,8 @@ impl RegistryAnalyzer {
         let mut exists_cache: HashMap<String, bool> = HashMap::new();
         let full_key = format!(r"{hive_name}\{run_path}");
 
-        let values: Vec<(String, RegValue)> = run_key.enum_values().filter_map(|v| v.ok()).collect();
+        let values: Vec<(String, RegValue)> =
+            run_key.enum_values().filter_map(|v| v.ok()).collect();
         for (val_name, reg_val) in values {
             let cmd = reg_val.to_string();
             if let Some(exe_path) = Self::extract_file_path(&cmd)
@@ -834,7 +828,8 @@ impl RegistryAnalyzer {
             let Ok(app_sub) = apps_key.open_subkey_with_flags(&app_name, KEY_READ) else {
                 continue;
             };
-            let Ok(cmd_sub) = app_sub.open_subkey_with_flags(r"shell\open\command", KEY_READ) else {
+            let Ok(cmd_sub) = app_sub.open_subkey_with_flags(r"shell\open\command", KEY_READ)
+            else {
                 continue;
             };
             let Ok(cmd_raw) = cmd_sub.get_value::<String, _>("") else {
@@ -866,7 +861,9 @@ impl RegistryAnalyzer {
                         drop(app_sub);
                         match apps_key.delete_subkey_all(&app_name) {
                             Ok(()) => report.record_cleaned(exe_path, 1, desc),
-                            Err(error) => report.record_failed(exe_path, 1, error.to_string(), desc),
+                            Err(error) => {
+                                report.record_failed(exe_path, 1, error.to_string(), desc)
+                            }
                         }
                     }
                 }
@@ -956,7 +953,8 @@ impl RegistryAnalyzer {
                         continue;
                     }
                     let p = PathBuf::from(&app_path_str);
-                    let desc = format!("Orphaned Firewall Rule: '{val_name}' -> Missing: {app_path_str}");
+                    let desc =
+                        format!("Orphaned Firewall Rule: '{val_name}' -> Missing: {app_path_str}");
                     if mode.is_dry_run() {
                         report.record_scanned(p, 1, desc);
                     } else {
@@ -977,6 +975,148 @@ impl RegistryAnalyzer {
         }
     }
 
+    pub fn audit_context_menu(&self, mode: CleanMode, report: &mut ModuleReport) {
+        const CLASSES: [&str; 6] = [
+            "*",
+            "AllFilesystemObjects",
+            "Directory",
+            r"Directory\Background",
+            "Drive",
+            "Folder",
+        ];
+        let mut drives = DriveCache::default();
+        let mut backup = self.backup_dir.as_ref().map(|_| RegistryBackup::default());
+        let user_base = self.key_path(r"Software\Classes");
+        let machine_base = self
+            .root_prefix
+            .as_ref()
+            .map(|p| format!(r"{p}\HKLM\Software\Classes"))
+            .unwrap_or_else(|| r"Software\Classes".to_string());
+        let machine_root = if self.root_prefix.is_some() {
+            RegKey::predef(HKEY_CURRENT_USER)
+        } else {
+            RegKey::predef(HKEY_LOCAL_MACHINE)
+        };
+        for (root, hive, base) in [
+            (
+                RegKey::predef(HKEY_CURRENT_USER),
+                "HKEY_CURRENT_USER",
+                &user_base,
+            ),
+            (
+                if self.root_prefix.is_some() {
+                    RegKey::predef(HKEY_CURRENT_USER)
+                } else {
+                    RegKey::predef(HKEY_LOCAL_MACHINE)
+                },
+                if self.root_prefix.is_some() {
+                    "HKEY_CURRENT_USER"
+                } else {
+                    "HKEY_LOCAL_MACHINE"
+                },
+                &machine_base,
+            ),
+        ] {
+            for class in CLASSES {
+                let path = format!(r"{base}\{class}\shell");
+                let Ok(shell) = root.open_subkey_with_flags(
+                    &path,
+                    KEY_READ | if mode.is_dry_run() { 0 } else { KEY_WRITE },
+                ) else {
+                    continue;
+                };
+                for name in shell.enum_keys().filter_map(Result::ok).collect::<Vec<_>>() {
+                    let Ok(entry) = shell.open_subkey_with_flags(&name, KEY_READ) else {
+                        continue;
+                    };
+                    let Ok(command) = entry.open_subkey_with_flags("command", KEY_READ) else {
+                        continue;
+                    };
+                    let Ok(raw) = command.get_value::<String, _>("") else {
+                        continue;
+                    };
+                    let Some(exe) = Self::extract_file_path(&raw) else {
+                        continue;
+                    };
+                    if !drives.is_present(&exe) || exe.exists() {
+                        continue;
+                    }
+                    let desc = format!("Broken context menu: {name} -> missing: {}", exe.display());
+                    if mode.is_dry_run() {
+                        report.record_scanned(exe, 1, desc);
+                    } else {
+                        if let Some(ref mut backup) = backup {
+                            backup.record_subkey(&format!(r"{hive}\{path}\{name}"), &entry);
+                        }
+                        drop(command);
+                        drop(entry);
+                        match shell.delete_subkey_all(&name) {
+                            Ok(()) => report.record_cleaned(exe, 1, desc),
+                            Err(error) => report.record_failed(exe, 1, error.to_string(), desc),
+                        }
+                    }
+                }
+            }
+            for class in CLASSES {
+                let path = format!(r"{base}\{class}\shellex\ContextMenuHandlers");
+                let Ok(handlers) = root.open_subkey_with_flags(
+                    &path,
+                    KEY_READ | if mode.is_dry_run() { 0 } else { KEY_WRITE },
+                ) else {
+                    continue;
+                };
+                for name in handlers
+                    .enum_keys()
+                    .filter_map(Result::ok)
+                    .collect::<Vec<_>>()
+                {
+                    let Ok(entry) = handlers.open_subkey_with_flags(&name, KEY_READ) else {
+                        continue;
+                    };
+                    let clsid = entry
+                        .get_value::<String, _>("")
+                        .unwrap_or_else(|_| name.clone());
+                    let clsid = clsid.trim();
+                    if clsid.len() != 38
+                        || !clsid.starts_with('{')
+                        || !clsid.ends_with('}')
+                        || !clsid[1..37]
+                            .chars()
+                            .all(|c| c.is_ascii_hexdigit() || c == '-')
+                    {
+                        continue;
+                    }
+                    let user_result = RegKey::predef(HKEY_CURRENT_USER)
+                        .open_subkey_with_flags(format!(r"{user_base}\CLSID\{clsid}"), KEY_READ);
+                    let machine_result = machine_root
+                        .open_subkey_with_flags(format!(r"{machine_base}\CLSID\{clsid}"), KEY_READ);
+                    if !matches!(user_result, Err(ref e) if e.kind() == io::ErrorKind::NotFound)
+                        || !matches!(machine_result, Err(ref e) if e.kind() == io::ErrorKind::NotFound)
+                    {
+                        continue;
+                    }
+                    let display = PathBuf::from(format!(r"{hive}\{path}\{name}"));
+                    let desc = format!("Context menu handler references missing class: {clsid}");
+                    if mode.is_dry_run() {
+                        report.record_scanned(display, 1, desc);
+                    } else {
+                        if let Some(ref mut backup) = backup {
+                            backup.record_subkey(&format!(r"{hive}\{path}\{name}"), &entry);
+                        }
+                        drop(entry);
+                        match handlers.delete_subkey_all(&name) {
+                            Ok(()) => report.record_cleaned(display, 1, desc),
+                            Err(error) => report.record_failed(display, 1, error.to_string(), desc),
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(ref backup) = backup {
+            self.flush_backup(backup);
+        }
+    }
+
     pub fn clean_target(
         &self,
         target_id: &str,
@@ -984,40 +1124,18 @@ impl RegistryAnalyzer {
         report: &mut ModuleReport,
     ) -> bool {
         match target_id {
-            "reg_app_paths" => {
-                self.audit_app_paths(mode, report);
-                true
-            }
-            "reg_mui_cache" => {
-                self.audit_mui_cache(mode, report);
-                true
-            }
-            "reg_startup" => {
-                self.audit_startup_run(mode, report);
-                true
-            }
-            "reg_appcompat_store" => {
-                self.audit_appcompat_store(mode, report);
-                true
-            }
-            "reg_run_mru" => {
-                self.audit_run_mru(mode, report);
-                true
-            }
-            "reg_opensave_mru" => {
-                self.audit_opensave_mru(mode, report);
-                true
-            }
-            "reg_open_with" => {
-                self.audit_open_with_classes(mode, report);
-                true
-            }
-            "reg_hklm_system" => {
-                self.audit_hklm_targets(mode, report);
-                true
-            }
-            _ => false,
+            "reg_app_paths" => self.audit_app_paths(mode, report),
+            "reg_mui_cache" => self.audit_mui_cache(mode, report),
+            "reg_startup" => self.audit_startup_run(mode, report),
+            "reg_appcompat_store" => self.audit_appcompat_store(mode, report),
+            "reg_run_mru" => self.audit_run_mru(mode, report),
+            "reg_opensave_mru" => self.audit_opensave_mru(mode, report),
+            "reg_open_with" => self.audit_open_with_classes(mode, report),
+            "reg_context_menu" => self.audit_context_menu(mode, report),
+            "reg_hklm_system" => self.audit_hklm_targets(mode, report),
+            _ => return false,
         }
+        true
     }
 }
 
@@ -1049,6 +1167,7 @@ impl CleanerModule for RegistryAnalyzer {
         let targets = [
             ("reg_app_paths", "Auditing Application Paths (App Paths)"),
             ("reg_mui_cache", "Auditing Shell MuiCache Entries"),
+            ("reg_context_menu", "Auditing Context Menu Commands"),
             (
                 "reg_startup",
                 "Auditing Startup Program Commands (Run / RunOnce)",

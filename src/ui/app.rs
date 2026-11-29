@@ -199,7 +199,7 @@ impl eframe::App for SystemCleanerApp {
             registry_count,
             uninstaller_count: self.uninstaller_state.apps.len(),
             bloat_count: self.bloat_state.items.len(),
-            logs_count: 4 + self.audit_log.len(),
+            logs_count: 1 + self.audit_log.len(),
         };
 
         SidePanel::left("sidebar_panel")

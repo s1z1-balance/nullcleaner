@@ -56,27 +56,69 @@ fn browser_category_targets_scan_and_purge_correctly() {
         512,
     );
 
+    let protected = [
+        sb.write_mock(
+            "AppData/Roaming/Mozilla/Firefox/Profiles/abcd.default-release/places.sqlite-wal",
+            128,
+        ),
+        sb.write_mock(
+            "AppData/Roaming/Mozilla/Firefox/Profiles/abcd.default-release/favicons.sqlite",
+            128,
+        ),
+        sb.write_mock(
+            "AppData/Local/Google/Chrome/User Data/Default/Service Worker/CacheStorage/site/data",
+            128,
+        ),
+    ];
+
     for target_id in [
         "br_chrome_cache",
-        "br_chrome_cookies",
-        "br_chrome_history",
         "br_edge_cache",
-        "br_edge_cookies",
-        "br_edge_history",
         "br_firefox_cache",
-        "br_firefox_cookies",
-        "br_firefox_history",
         "br_opera_cache",
-        "br_opera_cookies",
-        "br_opera_history",
         "br_brave_cache",
-        "br_brave_cookies",
-        "br_brave_history",
         "br_vivaldi_cache",
-        "br_vivaldi_cookies",
-        "br_vivaldi_history",
     ] {
         assert_target_purge_cycle(target_id);
+    }
+
+    use crate::core::CleanMode;
+    use crate::modules::{CleanerModule, browser::BrowserPrivacyEraser};
+    let cache = sb.write_mock(
+        "AppData/Local/Google/Chrome/User Data/Default/Cache/Cache_Data/again",
+        128,
+    );
+    BrowserPrivacyEraser::new().execute(CleanMode::Standard);
+    assert!(!cache.exists());
+    for path in protected {
+        assert!(
+            path.exists(),
+            "protected browser data removed: {}",
+            path.display()
+        );
+    }
+    for rel in [
+        "AppData/Roaming/Mozilla/Firefox/Profiles/abcd.default-release/cookies.sqlite",
+        "AppData/Roaming/Mozilla/Firefox/Profiles/abcd.default-release/places.sqlite",
+        "AppData/Roaming/Mozilla/Firefox/Profiles/abcd.default-release/sessionstore-backups/recovery.jsonlz4",
+        "AppData/Local/Google/Chrome/User Data/Default/Network/Cookies",
+        "AppData/Local/Google/Chrome/User Data/Default/History",
+    ] {
+        assert!(
+            sb.root.join(rel).exists(),
+            "protected browser data removed: {rel}"
+        );
+    }
+    for root in [
+        "AppData/Local/Google/Chrome/User Data",
+        "AppData/Local/Microsoft/Edge/User Data",
+        "AppData/Local/BraveSoftware/Brave-Browser/User Data",
+        "AppData/Local/Vivaldi/User Data",
+        "AppData/Roaming/Opera Software/Opera Stable",
+    ] {
+        for name in ["Network/Cookies", "Network/Cookies-journal", "History", "Visited Links"] {
+            assert!(sb.root.join(root).join("Default").join(name).exists(), "{root}: {name}");
+        }
     }
 
     assert!(

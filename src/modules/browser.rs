@@ -6,9 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use super::CleanerModule;
-use crate::core::cleaner::{
-    CleanResult, clean_directory_contents, clean_directory_contents_parallel, secure_delete_file,
-};
+use crate::core::cleaner::{clean_directory_contents, clean_directory_contents_parallel};
 use crate::core::ui::render_progress;
 use crate::core::{CleanMode, ModuleReport};
 
@@ -48,33 +46,6 @@ impl BrowserPrivacyEraser {
             || name.starts_with("Profile ")
     }
 
-    fn chromium_profiles(profile_root: &Path) -> Vec<PathBuf> {
-        let Ok(entries) = fs::read_dir(profile_root) else {
-            return Vec::new();
-        };
-
-        let mut profiles = Vec::new();
-        let mut has_flat_markers = false;
-
-        for entry in entries.flatten() {
-            let file_name = entry.file_name();
-            let Some(name) = file_name.to_str() else {
-                continue;
-            };
-            if Self::is_chromium_profile_name(name) && is_plain_dir_entry(&entry) {
-                profiles.push(entry.path());
-            } else if name == "Cache" || name == "Network" || name == "History" {
-                has_flat_markers = true;
-            }
-        }
-
-        // Support flat profile roots (e.g., older Opera / Opera GX layouts)
-        if profiles.is_empty() && has_flat_markers {
-            profiles.push(profile_root.to_path_buf());
-        }
-        profiles
-    }
-
     fn collect_chromium_profile_cache_dirs(
         profile: &Path,
         desc_prefix: &str,
@@ -104,16 +75,6 @@ impl BrowserPrivacyEraser {
                     | "ShaderCache"
             ) {
                 out.push((entry.path(), format!("{desc_prefix} - {name}")));
-            } else if name == "Service Worker" {
-                let sw = entry.path();
-                out.push((
-                    sw.join("CacheStorage"),
-                    format!("{desc_prefix} - Service Worker\\CacheStorage"),
-                ));
-                out.push((
-                    sw.join("ScriptCache"),
-                    format!("{desc_prefix} - Service Worker\\ScriptCache"),
-                ));
             }
         }
     }
@@ -223,78 +184,6 @@ impl BrowserPrivacyEraser {
         }
     }
 
-    pub fn clean_chromium_cookies(
-        &self,
-        profile_root: &Path,
-        browser_name: &str,
-        mode: CleanMode,
-        report: &mut ModuleReport,
-    ) {
-        for profile in Self::chromium_profiles(profile_root) {
-            let profile_name = profile
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("Default");
-            let desc_prefix = format!("{browser_name} ({profile_name})");
-            let cookie_files = [
-                profile.join("Network").join("Cookies"),
-                profile.join("Network").join("Cookies-journal"),
-                profile.join("Network").join("Trust Tokens"),
-                profile.join("Network").join("Trust Tokens-journal"),
-                profile.join("Cookies"),
-                profile.join("Cookies-journal"),
-            ];
-            for f in cookie_files {
-                if f.exists() {
-                    Self::delete_browser_file(
-                        f,
-                        mode,
-                        report,
-                        &format!("{desc_prefix} - Cookies"),
-                    );
-                }
-            }
-        }
-    }
-
-    pub fn clean_chromium_history(
-        &self,
-        profile_root: &Path,
-        browser_name: &str,
-        mode: CleanMode,
-        report: &mut ModuleReport,
-    ) {
-        for profile in Self::chromium_profiles(profile_root) {
-            let profile_name = profile
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("Default");
-            let desc_prefix = format!("{browser_name} ({profile_name})");
-            let history_files = [
-                profile.join("History"),
-                profile.join("History-journal"),
-                profile.join("Visited Links"),
-                profile.join("Top Sites"),
-                profile.join("Top Sites-journal"),
-                profile.join("Shortcuts"),
-                profile.join("Shortcuts-journal"),
-                profile.join("History Provider Cache"),
-                profile.join("Network Action Predictor"),
-                profile.join("Network Action Predictor-journal"),
-            ];
-            for f in history_files {
-                if f.exists() {
-                    Self::delete_browser_file(
-                        f,
-                        mode,
-                        report,
-                        &format!("{desc_prefix} - History"),
-                    );
-                }
-            }
-        }
-    }
-
     fn opera_roots() -> Vec<(PathBuf, &'static str)> {
         let mut roots = Vec::new();
         for env_key in ["LOCALAPPDATA", "APPDATA"] {
@@ -316,18 +205,6 @@ impl BrowserPrivacyEraser {
     pub fn clean_opera_caches(&self, mode: CleanMode, report: &mut ModuleReport) {
         for (root, label) in Self::opera_roots() {
             self.clean_chromium_caches(&root, label, mode, report);
-        }
-    }
-
-    pub fn clean_opera_cookies(&self, mode: CleanMode, report: &mut ModuleReport) {
-        for (root, label) in Self::opera_roots() {
-            self.clean_chromium_cookies(&root, label, mode, report);
-        }
-    }
-
-    pub fn clean_opera_history(&self, mode: CleanMode, report: &mut ModuleReport) {
-        for (root, label) in Self::opera_roots() {
-            self.clean_chromium_history(&root, label, mode, report);
         }
     }
 
@@ -374,119 +251,6 @@ impl BrowserPrivacyEraser {
         }
     }
 
-    pub fn clean_firefox_cookies(&self, mode: CleanMode, report: &mut ModuleReport) {
-        let roaming_appdata = match Self::get_env_path("APPDATA") {
-            Some(p) => p,
-            None => return,
-        };
-        let roaming_profiles = roaming_appdata
-            .join("Mozilla")
-            .join("Firefox")
-            .join("Profiles");
-        if roaming_profiles.exists()
-            && let Ok(entries) = fs::read_dir(&roaming_profiles)
-        {
-            for entry in entries.flatten() {
-                let profile_dir = entry.path();
-                if profile_dir.is_dir() {
-                    let profile_name = profile_dir
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("Profile");
-                    let desc_prefix = format!("Firefox ({profile_name})");
-
-                    for f in ["cookies.sqlite", "cookies.sqlite-wal", "cookies.sqlite-shm"] {
-                        let target = profile_dir.join(f);
-                        if target.exists() {
-                            Self::delete_browser_file(
-                                target,
-                                mode,
-                                report,
-                                &format!("{desc_prefix} - Cookies DB"),
-                            );
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    pub fn clean_firefox_history_and_sessions(&self, mode: CleanMode, report: &mut ModuleReport) {
-        let Some(roaming_appdata) = Self::get_env_path("APPDATA") else {
-            return;
-        };
-        let profiles = roaming_appdata
-            .join("Mozilla")
-            .join("Firefox")
-            .join("Profiles");
-        let Ok(entries) = fs::read_dir(profiles) else {
-            return;
-        };
-
-        for entry in entries.flatten() {
-            let profile = entry.path();
-            if !profile.is_dir() {
-                continue;
-            }
-            let profile_name = profile
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or("Profile");
-            for name in [
-                "places.sqlite",
-                "places.sqlite-wal",
-                "places.sqlite-shm",
-                "favicons.sqlite",
-                "favicons.sqlite-wal",
-                "favicons.sqlite-shm",
-            ] {
-                let target = profile.join(name);
-                if target.exists() {
-                    Self::delete_browser_file(
-                        target,
-                        mode,
-                        report,
-                        &format!("Firefox ({profile_name}) - History"),
-                    );
-                }
-            }
-            let sessions = profile.join("sessionstore-backups");
-            clean_directory_contents(
-                &sessions,
-                true,
-                true,
-                &|_| true,
-                mode,
-                report,
-                &format!("Firefox ({profile_name}) - Sessions"),
-            );
-        }
-    }
-
-    fn delete_browser_file(
-        path: PathBuf,
-        mode: CleanMode,
-        report: &mut ModuleReport,
-        description: &str,
-    ) {
-        match secure_delete_file(&path, mode) {
-            CleanResult::Cleaned(size) => report.record_cleaned(path, size, description),
-            CleanResult::DryRunFound(size) => report.record_scanned(path, size, description),
-            CleanResult::ScheduledReboot(size) => {
-                report.record_scheduled_reboot(path, size, description)
-            }
-            CleanResult::SkippedLocked(size) => {
-                report.record_skipped_locked(path, size, format!("{description} (In Use)"))
-            }
-            CleanResult::SkippedPermission(size) => {
-                report.record_skipped_permission(path, size, description)
-            }
-            CleanResult::Failed(size, error) => {
-                report.record_failed(path, size, error, description)
-            }
-        }
-    }
-
     pub fn clean_target(
         &self,
         target_id: &str,
@@ -518,33 +282,9 @@ impl BrowserPrivacyEraser {
                 }
                 true
             }
-            "br_chrome_cookies" => {
-                if chrome_path.exists() {
-                    self.clean_chromium_cookies(&chrome_path, "Google Chrome", mode, report);
-                }
-                true
-            }
-            "br_chrome_history" => {
-                if chrome_path.exists() {
-                    self.clean_chromium_history(&chrome_path, "Google Chrome", mode, report);
-                }
-                true
-            }
             "br_edge_cache" => {
                 if edge_path.exists() {
                     self.clean_chromium_caches(&edge_path, "Microsoft Edge", mode, report);
-                }
-                true
-            }
-            "br_edge_cookies" => {
-                if edge_path.exists() {
-                    self.clean_chromium_cookies(&edge_path, "Microsoft Edge", mode, report);
-                }
-                true
-            }
-            "br_edge_history" => {
-                if edge_path.exists() {
-                    self.clean_chromium_history(&edge_path, "Microsoft Edge", mode, report);
                 }
                 true
             }
@@ -552,24 +292,8 @@ impl BrowserPrivacyEraser {
                 self.clean_firefox_caches(mode, report);
                 true
             }
-            "br_firefox_cookies" => {
-                self.clean_firefox_cookies(mode, report);
-                true
-            }
-            "br_firefox_history" => {
-                self.clean_firefox_history_and_sessions(mode, report);
-                true
-            }
             "br_opera_cache" => {
                 self.clean_opera_caches(mode, report);
-                true
-            }
-            "br_opera_cookies" => {
-                self.clean_opera_cookies(mode, report);
-                true
-            }
-            "br_opera_history" => {
-                self.clean_opera_history(mode, report);
                 true
             }
             "br_brave_cache" => {
@@ -578,33 +302,9 @@ impl BrowserPrivacyEraser {
                 }
                 true
             }
-            "br_brave_cookies" => {
-                if brave_path.exists() {
-                    self.clean_chromium_cookies(&brave_path, "Brave Browser", mode, report);
-                }
-                true
-            }
-            "br_brave_history" => {
-                if brave_path.exists() {
-                    self.clean_chromium_history(&brave_path, "Brave Browser", mode, report);
-                }
-                true
-            }
             "br_vivaldi_cache" => {
                 if vivaldi_path.exists() {
                     self.clean_chromium_caches(&vivaldi_path, "Vivaldi", mode, report);
-                }
-                true
-            }
-            "br_vivaldi_cookies" => {
-                if vivaldi_path.exists() {
-                    self.clean_chromium_cookies(&vivaldi_path, "Vivaldi", mode, report);
-                }
-                true
-            }
-            "br_vivaldi_history" => {
-                if vivaldi_path.exists() {
-                    self.clean_chromium_history(&vivaldi_path, "Vivaldi", mode, report);
                 }
                 true
             }
@@ -619,15 +319,15 @@ impl CleanerModule for BrowserPrivacyEraser {
     }
 
     fn name(&self) -> &'static str {
-        "Browser Privacy Eraser"
+        "Browser Cache Cleaner"
     }
 
     fn description(&self) -> &'static str {
-        "Purges database cookies, disk caches, and session history for Chrome, Edge, Firefox, Opera, Brave, and Vivaldi"
+        "Cleans browser disk, code, and shader caches"
     }
 
     fn targets_summary(&self) -> &'static str {
-        "Chrome, Edge, Firefox, Opera/GX, Brave, Vivaldi (Cookies, Cache, Code Cache, Shaders, History, Sessions)"
+        "Chrome, Edge, Firefox, Opera/GX, Brave, Vivaldi caches"
     }
 
     fn safety_level(&self) -> &'static str {
@@ -673,8 +373,6 @@ impl CleanerModule for BrowserPrivacyEraser {
             };
             if path.is_dir() {
                 self.clean_chromium_caches(&path, label, mode, &mut local);
-                self.clean_chromium_cookies(&path, label, mode, &mut local);
-                self.clean_chromium_history(&path, label, mode, &mut local);
             }
             let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
             render_progress(&format!("Auditing {label}"), done, 6);
@@ -693,8 +391,6 @@ impl CleanerModule for BrowserPrivacyEraser {
                     ModuleReport::new(mod_name)
                 };
                 self.clean_firefox_caches(mode, &mut local);
-                self.clean_firefox_cookies(mode, &mut local);
-                self.clean_firefox_history_and_sessions(mode, &mut local);
                 let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
                 render_progress("Auditing Mozilla Firefox", done, 6);
                 if let Ok(mut guard) = locals.lock() {
@@ -708,8 +404,6 @@ impl CleanerModule for BrowserPrivacyEraser {
                     ModuleReport::new(mod_name)
                 };
                 self.clean_opera_caches(mode, &mut local);
-                self.clean_opera_cookies(mode, &mut local);
-                self.clean_opera_history(mode, &mut local);
                 let done = done_count.fetch_add(1, Ordering::Relaxed) + 1;
                 render_progress("Auditing Opera & Opera GX", done, 6);
                 if let Ok(mut guard) = locals.lock() {

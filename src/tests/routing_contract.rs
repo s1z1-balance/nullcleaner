@@ -3,21 +3,21 @@ use std::collections::HashSet;
 use crate::modules::rules::catalog;
 use crate::ui::model::default_targets;
 
-/// Layer 1: Verifies all 63 built-in UI targets have unique IDs, sequential numbers,
+/// Layer 1: Verifies all 52 built-in UI targets have unique IDs, sequential numbers,
 /// valid category breakdown, zero "Pending scan" strings, and dedicated module prefixes.
 #[test]
-fn all_63_ui_targets_are_routed_and_have_no_placeholders() {
+fn all_52_ui_targets_are_routed_and_have_no_placeholders() {
     let targets = default_targets();
-    assert_eq!(targets.len(), 63, "Expected exactly 63 built-in UI targets");
+    assert_eq!(targets.len(), 52, "Expected exactly 52 built-in UI targets");
 
     let count_cat = |cat: &str| targets.iter().filter(|t| t.category == cat).count();
     assert_eq!(count_cat("system"), 13, "SYSTEM should have 13 targets");
-    assert_eq!(count_cat("browsers"), 18, "BROWSERS should have 18 targets");
+    assert_eq!(count_cat("browsers"), 6, "BROWSERS should have 6 targets");
     assert_eq!(count_cat("privacy"), 5, "PRIVACY should have 5 targets");
     assert_eq!(count_cat("graphics"), 5, "GRAPHICS should have 5 targets");
     assert_eq!(count_cat("apps"), 8, "APPS should have 8 targets");
     assert_eq!(count_cat("dev"), 8, "DEV & AI should have 8 targets");
-    assert_eq!(count_cat("registry"), 6, "REGISTRY should have 6 targets");
+    assert_eq!(count_cat("registry"), 7, "REGISTRY should have 7 targets");
 
     let mut seen_ids = HashSet::new();
     let mut seen_nums = HashSet::new();
