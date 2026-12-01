@@ -1,6 +1,7 @@
 use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, StrokeKind, Ui, vec2};
 
 use super::header::ViewMode;
+use super::i18n::{Lang, tr};
 use super::theme::{self, Tokens};
 use super::uninstaller_view::draw_progress_bar;
 use super::widgets;
@@ -54,6 +55,7 @@ pub fn render_bloat_view(
     state: &mut BloatUiState,
     view_mode: ViewMode,
     dark_mode: bool,
+    lang: Lang,
 ) -> BloatViewAction {
     let t = Tokens::get(dark_mode);
     let mut action = BloatViewAction::None;
@@ -63,10 +65,19 @@ pub fn render_bloat_view(
     // Section header
     ui.horizontal(|ui| {
         ui.add_space(16.0);
-        widgets::eyebrow(ui, "05", "SYSTEM DEBLOAT & PRIVACY POLICY", dark_mode);
+        widgets::eyebrow(
+            ui,
+            "05",
+            tr(
+                lang,
+                "SYSTEM DEBLOAT & PRIVACY POLICY",
+                "УДАЛЕНИЕ НЕНУЖНОГО ПО И ПОЛИТИКИ ПРИВАТНОСТИ",
+            ),
+            dark_mode,
+        );
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.add_space(16.0);
-            let cnt = format!("{} ITEMS", state.items.len());
+            let cnt = format!("{} {}", state.items.len(), tr(lang, "ITEMS", "ЭЛЕМЕНТОВ"));
             widgets::hud(ui, &cnt, t.faint);
         });
     });
@@ -76,10 +87,15 @@ pub fn render_bloat_view(
     // Risk tier legend
     ui.horizontal(|ui| {
         ui.add_space(16.0);
-        widgets::hud(ui, "RISK TIER", t.faint);
+        widgets::hud(ui, tr(lang, "RISK TIER", "УРОВЕНЬ РИСКА"), t.faint);
         ui.add_space(8.0);
         for risk in [BloatRisk::Safe, BloatRisk::Careful, BloatRisk::Expert] {
-            widgets::badge(ui, risk.label(), risk_color(risk, &t), dark_mode)
+            let risk_lbl = match risk {
+                BloatRisk::Safe => tr(lang, "SAFE", "БЕЗОПАСНО"),
+                BloatRisk::Careful => tr(lang, "CAREFUL", "ОСТОРОЖНО"),
+                BloatRisk::Expert => tr(lang, "EXPERT", "ЭКСПЕРТ"),
+            };
+            widgets::badge(ui, risk_lbl, risk_color(risk, &t), dark_mode)
                 .on_hover_text(risk.description());
             ui.add_space(6.0);
         }
@@ -95,9 +111,11 @@ pub fn render_bloat_view(
         .show(ui, |ui| {
             ui.set_width(ui.available_width() - 32.0);
             ui.label(
-                RichText::new(
+                RichText::new(tr(
+                    lang,
                     "Removing system components can break Windows Update or features and may not be reversible. Create a restore point before continuing. Use at your own risk.",
-                )
+                    "Удаление системных компонентов может нарушить работу Windows Update или функций ОС и быть необратимым. Создайте точку восстановления перед продолжением.",
+                ))
                 .font(egui::FontId::new(11.5, theme::mono()))
                 .color(t.warn),
             );
@@ -108,11 +126,23 @@ pub fn render_bloat_view(
     ui.horizontal(|ui| {
         ui.add_space(16.0);
         if elevated {
-            widgets::hud(ui, "PRIVILEGE: ELEVATED — FULL REMOVAL ENABLED", t.good);
+            widgets::hud(
+                ui,
+                tr(
+                    lang,
+                    "PRIVILEGE: ELEVATED — FULL REMOVAL ENABLED",
+                    "ПРАВА: АДМИНИСТРАТОР — ПОЛНОЕ УДАЛЕНИЕ ДОСТУПНО",
+                ),
+                t.good,
+            );
         } else {
             widgets::hud(
                 ui,
-                "PRIVILEGE: STANDARD — RUN AS ADMINISTRATOR FOR FULL REMOVAL & RESTORE POINT",
+                tr(
+                    lang,
+                    "PRIVILEGE: STANDARD — RUN AS ADMINISTRATOR FOR FULL REMOVAL & RESTORE POINT",
+                    "ПРАВА: ОБЫЧНЫЕ — ЗАПУСТИТЕ ОТ ИМЕНИ АДМИНИСТРАТОРА ДЛЯ ПОЛНОГО УДАЛЕНИЯ И ТОЧКИ ВОССТАНОВЛЕНИЯ",
+                ),
                 t.warn,
             );
         }
@@ -124,12 +154,16 @@ pub fn render_bloat_view(
     ui.horizontal(|ui| {
         ui.add_space(16.0);
         let selected = state.items.iter().filter(|i| i.selected).count();
-        widgets::hud(ui, &format!("SELECTED {selected}"), t.faint);
+        widgets::hud(
+            ui,
+            &format!("{} {selected}", tr(lang, "SELECTED", "ВЫБРАНО")),
+            t.faint,
+        );
         ui.add_space(10.0);
 
         if widgets::button(
             ui,
-            "SELECT SAFE",
+            tr(lang, "SELECT SAFE", "ВЫБРАТЬ БЕЗОПАСНЫЕ"),
             widgets::ButtonKind::Secondary,
             0.0,
             dark_mode,
@@ -141,13 +175,29 @@ pub fn render_bloat_view(
             }
         }
         ui.add_space(6.0);
-        if widgets::button(ui, "CLEAR", widgets::ButtonKind::Secondary, 0.0, dark_mode).clicked() {
+        if widgets::button(
+            ui,
+            tr(lang, "CLEAR", "СБРОСИТЬ"),
+            widgets::ButtonKind::Secondary,
+            0.0,
+            dark_mode,
+        )
+        .clicked()
+        {
             for item in &mut state.items {
                 item.selected = false;
             }
         }
         ui.add_space(6.0);
-        if widgets::button(ui, "RESCAN", widgets::ButtonKind::Secondary, 0.0, dark_mode).clicked() {
+        if widgets::button(
+            ui,
+            tr(lang, "RESCAN", "ОБНОВИТЬ"),
+            widgets::ButtonKind::Secondary,
+            0.0,
+            dark_mode,
+        )
+        .clicked()
+        {
             action = BloatViewAction::Rescan;
         }
 
@@ -157,7 +207,10 @@ pub fn render_bloat_view(
             ui.add_enabled_ui(enabled, |ui| {
                 if widgets::button(
                     ui,
-                    &format!("EXECUTE SELECTED ({selected})"),
+                    &format!(
+                        "{} ({selected})",
+                        tr(lang, "EXECUTE SELECTED", "УДАЛИТЬ ВЫБРАННЫЕ")
+                    ),
                     widgets::ButtonKind::Primary,
                     0.0,
                     dark_mode,
@@ -175,7 +228,11 @@ pub fn render_bloat_view(
     if state.is_scanning {
         ui.horizontal(|ui| {
             ui.add_space(16.0);
-            widgets::hud(ui, "ENUMERATING BLOATWARE...", t.faint);
+            widgets::hud(
+                ui,
+                tr(lang, "ENUMERATING BLOATWARE...", "ПОИСК НЕНУЖНОГО ПО..."),
+                t.faint,
+            );
         });
         ui.add_space(8.0);
     }

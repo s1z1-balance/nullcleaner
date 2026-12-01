@@ -18,10 +18,7 @@ pub fn caps(
     };
     ui.painter()
         .layout_job(egui::text::LayoutJob::single_section(
-            if text
-                .chars()
-                .any(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-            {
+            if text.chars().any(|c| c.is_lowercase() || c.is_ascii_digit()) {
                 text.to_owned()
             } else {
                 let mut chars = text.chars();
@@ -254,6 +251,39 @@ pub fn refresh_button(ui: &mut Ui, height: f32, dark: bool) -> Response {
     .paint_at(ui, Rect::from_center_size(rect.center(), vec2(18.0, 18.0)));
 
     resp.on_hover_text("Audit / Refresh targets")
+}
+
+/// Compact EN/RU language toggle button matching the header icon buttons.
+pub fn lang_toggle_button(
+    ui: &mut Ui,
+    height: f32,
+    lang: super::i18n::Lang,
+    dark: bool,
+) -> Response {
+    let t = Tokens::get(dark);
+    let (rect, resp) = ui.allocate_exact_size(vec2(44.0, height), Sense::click());
+    let hovered = resp.hovered();
+
+    ui.painter().rect_filled(
+        rect,
+        CornerRadius::ZERO,
+        if hovered {
+            t.sunken
+        } else {
+            Color32::TRANSPARENT
+        },
+    );
+
+    let g = caps(
+        ui,
+        lang.code(),
+        11.5,
+        theme::mono_bold(),
+        0.5,
+        if hovered { t.ink_strong } else { t.muted },
+    );
+    paint_centred(ui, rect, g, if hovered { t.ink_strong } else { t.muted });
+    resp.on_hover_text(lang.tooltip())
 }
 
 pub struct FilterOption<'a> {

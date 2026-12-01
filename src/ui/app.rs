@@ -7,6 +7,7 @@ use egui::{CentralPanel, ScrollArea, SidePanel, TopBottomPanel};
 use super::banner::AuditMetrics;
 use super::dialogs::Dialog;
 use super::header::{self, ViewMode};
+use super::i18n::{self, Lang, tr};
 use super::model::{self, TargetItem};
 use super::sidebar::{self, AppTab, SidebarCounts};
 use super::theme::{self, Tokens};
@@ -42,6 +43,7 @@ pub struct SystemCleanerApp {
     pub(crate) dialog: Option<Dialog>,
     pub(crate) worker_gen: u64,
     pub(crate) is_purging: bool,
+    pub(crate) lang: Lang,
     window_size: Option<[f32; 2]>,
     applied_dark_mode: Option<bool>,
     theme_transition: Option<Instant>,
@@ -71,6 +73,7 @@ impl Default for SystemCleanerApp {
             dialog: None,
             worker_gen: 0,
             is_purging: false,
+            lang: Lang::En,
             window_size: None,
             applied_dark_mode: None,
             theme_transition: None,
@@ -85,6 +88,7 @@ impl SystemCleanerApp {
         theme::setup_custom_fonts(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let mut app = Self::default();
+        app.lang = i18n::load_saved_lang();
         app.run_scan();
         app.run_apps_scan();
         app.run_bloat_scan();
@@ -146,8 +150,12 @@ impl eframe::App for SystemCleanerApp {
             .exact_height(theme::HEADER_H)
             .frame(egui::Frame::new().fill(t.bg))
             .show(ctx, |ui| {
-                if header::render_header(ui, &mut self.view_mode, &mut self.dark_mode)
-                    == header::HeaderAction::Refresh
+                if header::render_header(
+                    ui,
+                    &mut self.view_mode,
+                    &mut self.dark_mode,
+                    &mut self.lang,
+                ) == header::HeaderAction::Refresh
                 {
                     match self.active_tab {
                         AppTab::Uninstaller => trigger_apps_scan = true,
@@ -167,7 +175,11 @@ impl eframe::App for SystemCleanerApp {
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
                     ui.add_space(16.0);
-                    let footer_str = format!("CHECKED JUST NOW  ·  {}", self.metrics.status_text);
+                    let footer_str = format!(
+                        "{}  ·  {}",
+                        tr(self.lang, "CHECKED JUST NOW", "ПРОВЕРЕНО ТОЛЬКО ЧТО"),
+                        self.metrics.status_text
+                    );
                     widgets::hud(ui, &footer_str, t.faint);
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -208,7 +220,13 @@ impl eframe::App for SystemCleanerApp {
             .frame(egui::Frame::new().fill(t.bg))
             .show(ctx, |ui| {
                 let prev_tab = self.active_tab;
-                sidebar::render_sidebar(ui, &mut self.active_tab, &sidebar_counts, self.dark_mode);
+                sidebar::render_sidebar(
+                    ui,
+                    &mut self.active_tab,
+                    &sidebar_counts,
+                    self.dark_mode,
+                    self.lang,
+                );
 
                 // Auto-sync category and manage Uninstaller icon memory on tab switch
                 if self.active_tab != prev_tab {
@@ -281,6 +299,7 @@ impl eframe::App for SystemCleanerApp {
                             &mut self.uninstaller_state,
                             self.view_mode,
                             self.dark_mode,
+                            self.lang,
                         );
                         uninstaller_view::release_uploaded_icon_buffers(
                             &mut self.uninstaller_state,
@@ -304,6 +323,7 @@ impl eframe::App for SystemCleanerApp {
                             &mut self.bloat_state,
                             self.view_mode,
                             self.dark_mode,
+                            self.lang,
                         ) {
                             bloat_view::BloatViewAction::Rescan => trigger_bloat_scan = true,
                             bloat_view::BloatViewAction::RequestConsent => {
@@ -322,6 +342,7 @@ impl eframe::App for SystemCleanerApp {
                                     &self.metrics.status_text,
                                     &self.audit_log,
                                     self.dark_mode,
+                                    self.lang,
                                 );
                             });
                     }

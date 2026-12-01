@@ -5,6 +5,7 @@ pub mod conductor;
 pub mod dialogs;
 pub mod grid_view;
 pub mod header;
+pub mod i18n;
 pub mod logs_view;
 pub mod model;
 pub mod sidebar;

@@ -1,3 +1,4 @@
+use super::i18n::{Lang, tr};
 use super::theme::Tokens;
 use super::widgets;
 use egui::{CornerRadius, Sense, StrokeKind, Ui, vec2};
@@ -26,6 +27,7 @@ pub fn render_logs_view(
     status_text: &str,
     entries: &[AuditLogEntry],
     dark_mode: bool,
+    lang: Lang,
 ) {
     let t = Tokens::get(dark_mode);
 
@@ -34,15 +36,24 @@ pub fn render_logs_view(
     // Section Eyebrow
     ui.horizontal(|ui| {
         ui.add_space(20.0);
-        widgets::eyebrow(ui, "04", "SECURITY & AUDIT EVENT LOGS", dark_mode);
+        widgets::eyebrow(
+            ui,
+            "04",
+            tr(
+                lang,
+                "SECURITY & AUDIT EVENT LOGS",
+                "ЖУРНАЛ БЕЗОПАСНОСТИ И АУДИТА",
+            ),
+            dark_mode,
+        );
     });
 
     ui.add_space(14.0);
 
     let mut records = vec![AuditLogEntry::new(
         "INFO",
-        "SESSION",
-        "CURRENT STATUS",
+        tr(lang, "SESSION", "СЕССИЯ"),
+        tr(lang, "CURRENT STATUS", "ТЕКУЩИЙ СТАТУС"),
         status_text,
     )];
     records.extend(entries.iter().cloned());

@@ -1,10 +1,16 @@
 use super::grid_view::GridActions;
+use super::i18n::{Lang, localize_metric, target_full_name, target_tagline, tr};
 use super::model::{TargetItem, TargetStatus};
 use super::theme::{self, Tokens};
 use super::widgets;
 use egui::{Align, CornerRadius, Layout, Rect, RichText, Sense, Ui, vec2};
 
-pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) -> GridActions {
+pub fn render_table(
+    ui: &mut Ui,
+    items: &mut [&mut TargetItem],
+    dark_mode: bool,
+    lang: Lang,
+) -> GridActions {
     let t = Tokens::get(dark_mode);
     let full_w = ui.available_width() - 32.0;
     let mut actions = GridActions::default();
@@ -71,7 +77,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
         // Header Labels
         let col_comp = widgets::caps(
             ui,
-            "TARGET COMPONENT",
+            tr(lang, "TARGET COMPONENT", "КОМПОНЕНТ"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -85,7 +91,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
 
         let col_scope = widgets::caps(
             ui,
-            "SCOPE & PATH",
+            tr(lang, "SCOPE & PATH", "ОБЛАСТЬ И ПУТЬ"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -99,7 +105,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
 
         let col_stat = widgets::caps(
             ui,
-            "STATUS",
+            tr(lang, "STATUS", "СТАТУС"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -113,7 +119,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
 
         let col_space = widgets::caps(
             ui,
-            "SPACE",
+            tr(lang, "SPACE", "РАЗМЕР"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -127,7 +133,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
 
         let col_act = widgets::caps(
             ui,
-            "ACTION",
+            tr(lang, "ACTION", "ДЕЙСТВИЕ"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -202,21 +208,19 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
                     .max_rect(name_rect)
                     .layout(Layout::top_down(Align::Min)),
             );
+            let full_name = target_full_name(lang, item.id, item.name_prefix, item.name_suffix);
+            let tagline = target_tagline(lang, item.id, item.tagline);
             name_ui.add(
                 egui::Label::new(
-                    RichText::new(format!(
-                        "{} {}",
-                        item.name_prefix.trim(),
-                        item.name_suffix.trim()
-                    ))
-                    .font(egui::FontId::new(15.0, theme::display()))
-                    .color(t.ink_strong),
+                    RichText::new(full_name)
+                        .font(egui::FontId::new(15.0, theme::display()))
+                        .color(t.ink_strong),
                 )
                 .truncate(),
             );
             name_ui.add(
                 egui::Label::new(
-                    RichText::new(item.tagline)
+                    RichText::new(tagline)
                         .font(egui::FontId::new(11.5, egui::FontFamily::Proportional))
                         .color(t.muted),
                 )
@@ -253,15 +257,22 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
                     .layout(Layout::left_to_right(Align::Center)),
             );
             let (status_color, status_text) = match item.status {
-                TargetStatus::Available => (t.muted, "Available"),
-                TargetStatus::Guarded => (t.warn, "Guarded audit"),
-                TargetStatus::Cleaned => (t.good, "Cleaned"),
+                TargetStatus::Available => (t.muted, tr(lang, "Available", "Доступно")),
+                TargetStatus::Guarded => (t.warn, tr(lang, "Guarded audit", "Защищено")),
+                TargetStatus::Cleaned => (t.good, tr(lang, "Cleaned", "Очищено")),
             };
             widgets::badge(&mut stat_ui, status_text, status_color, dark_mode);
 
             // Col 4: Space Reclaimable
-            let space_galley =
-                widgets::caps(ui, &item.size, 13.0, theme::mono_bold(), 0.0, t.ink_strong);
+            let localized_size = localize_metric(lang, &item.size);
+            let space_galley = widgets::caps(
+                ui,
+                &localized_size,
+                13.0,
+                theme::mono_bold(),
+                0.0,
+                t.ink_strong,
+            );
             ui.painter().galley(
                 egui::pos2(table_rect.left() + x4, ry - space_galley.size().y / 2.0),
                 space_galley,
@@ -285,7 +296,7 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
             act_ui.add_space(6.0);
             if widgets::button(
                 &mut act_ui,
-                "PURGE",
+                tr(lang, "PURGE", "ОЧИСТИТЬ"),
                 widgets::ButtonKind::Secondary,
                 0.0,
                 dark_mode,

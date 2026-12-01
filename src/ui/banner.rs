@@ -1,3 +1,4 @@
+use super::i18n::{Lang, tr};
 use super::theme::{self, Tokens};
 use super::widgets;
 use egui::{Align, CornerRadius, Layout, RichText, Ui};
@@ -24,7 +25,13 @@ impl Default for AuditMetrics {
     }
 }
 
-pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool, dark_mode: bool) {
+pub fn render_banner(
+    ui: &mut Ui,
+    metrics: &AuditMetrics,
+    secure_wipe: &mut bool,
+    dark_mode: bool,
+    lang: Lang,
+) {
     let t = Tokens::get(dark_mode);
     let full_w = ui.available_width() - 32.0;
 
@@ -49,7 +56,11 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
                 ui.horizontal(|ui| {
                     // Metric 1: Reclaimable Storage (Big Display Heading)
                     ui.vertical(|ui| {
-                        widgets::hud(ui, "Reclaimable storage", t.muted);
+                        widgets::hud(
+                            ui,
+                            tr(lang, "Reclaimable storage", "Можно освободить"),
+                            t.muted,
+                        );
                         ui.add_space(2.0);
                         let big_text = RichText::new(&metrics.reclaimable_formatted)
                             .font(egui::FontId::new(28.0, theme::display()))
@@ -63,7 +74,11 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
 
                     // Metric 2: Scanned Target Objects
                     ui.vertical(|ui| {
-                        widgets::hud(ui, "Scanned objects", t.muted);
+                        widgets::hud(
+                            ui,
+                            tr(lang, "Scanned objects", "Проверено объектов"),
+                            t.muted,
+                        );
                         ui.add_space(2.0);
                         let count_str = format_thousands(metrics.scanned_count);
                         let mid_text = RichText::new(count_str)
@@ -78,7 +93,11 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
 
                     // Metric 3: Active Locks / Protected
                     ui.vertical(|ui| {
-                        widgets::hud(ui, "Locked / skipped", t.muted);
+                        widgets::hud(
+                            ui,
+                            tr(lang, "Locked / skipped", "Занято / пропущено"),
+                            t.muted,
+                        );
                         ui.add_space(2.0);
                         let lock_str = format_thousands(metrics.locked_count);
                         let mid_text = RichText::new(lock_str)
@@ -93,9 +112,10 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
 
                     // Metric 4: Audit Duration
                     ui.vertical(|ui| {
-                        widgets::hud(ui, "Audit time", t.muted);
+                        widgets::hud(ui, tr(lang, "Audit time", "Время аудита"), t.muted);
                         ui.add_space(2.0);
-                        let time_str = format!("{:.2}s", metrics.duration_secs);
+                        let time_str =
+                            format!("{:.2}{}", metrics.duration_secs, tr(lang, "s", "с"));
                         let mid_text = RichText::new(time_str)
                             .font(egui::FontId::new(24.0, theme::display()))
                             .color(t.ink_strong);
@@ -122,12 +142,18 @@ pub fn render_banner(ui: &mut Ui, metrics: &AuditMetrics, secure_wipe: &mut bool
                                 if checked { t.invert_fg } else { t.ink },
                             );
                         }
-                        let label = RichText::new("Zero overwrite (best effort)")
-                            .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
-                            .color(t.ink);
-                        ui.checkbox(secure_wipe, label).on_hover_text(
+                        let label = RichText::new(tr(
+                            lang,
+                            "Zero overwrite (best effort)",
+                            "Перезапись нулями (по возможности)",
+                        ))
+                        .font(egui::FontId::new(13.0, egui::FontFamily::Proportional))
+                        .color(t.ink);
+                        ui.checkbox(secure_wipe, label).on_hover_text(tr(
+                            lang,
                             "Attempt to overwrite file contents with zeros before deletion",
-                        );
+                            "Попытаться перезаписать содержимое файлов нулями перед удалением",
+                        ));
                     });
                 });
             });

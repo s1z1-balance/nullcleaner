@@ -6,6 +6,7 @@ use crate::uninstaller::{
 };
 
 use super::header::ViewMode;
+use super::i18n::{Lang, tr};
 use super::theme::{self, Tokens};
 use super::widgets::{self, FilterOption};
 
@@ -203,6 +204,7 @@ pub fn render_uninstaller_view(
     state: &mut UninstallerUiState,
     view_mode: ViewMode,
     dark_mode: bool,
+    lang: Lang,
 ) -> UninstallerViewAction {
     let t = Tokens::get(dark_mode);
     let mut action = UninstallerViewAction::None;
@@ -240,22 +242,22 @@ pub fn render_uninstaller_view(
             let filter_options = [
                 FilterOption {
                     key: "all",
-                    label: "ALL APPS",
+                    label: tr(lang, "ALL APPS", "ВСЕ"),
                     count: total_count,
                 },
                 FilterOption {
                     key: "win32",
-                    label: "DESKTOP (WIN32)",
+                    label: tr(lang, "DESKTOP (WIN32)", "ПРОГРАММЫ (WIN32)"),
                     count: win32_count,
                 },
                 FilterOption {
                     key: "store",
-                    label: "MS STORE (UWP)",
+                    label: tr(lang, "MS STORE (UWP)", "MS STORE (UWP)"),
                     count: store_count,
                 },
                 FilterOption {
                     key: "large",
-                    label: "LARGE (>100 MB)",
+                    label: tr(lang, "LARGE (>100 MB)", "КРУПНЫЕ (>100 МБ)"),
                     count: large_count,
                 },
             ];
@@ -268,7 +270,7 @@ pub fn render_uninstaller_view(
 
                 if widgets::button(
                     ui,
-                    "RESCAN APPS",
+                    tr(lang, "RESCAN APPS", "ОБНОВИТЬ"),
                     widgets::ButtonKind::Secondary,
                     118.0,
                     dark_mode,
@@ -291,7 +293,7 @@ pub fn render_uninstaller_view(
                 }
 
                 let text_edit = egui::TextEdit::singleline(&mut state.search_query)
-                    .hint_text("Search applications")
+                    .hint_text(tr(lang, "Search applications", "Поиск приложений"))
                     .desired_width(160.0)
                     .margin(egui::Margin::symmetric(10, 8));
                 ui.add(text_edit);
