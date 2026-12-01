@@ -1,3 +1,4 @@
+use super::i18n::{Lang, localize_metric, target_full_name, target_tagline, tr};
 use super::model::{TargetItem, TargetStatus};
 use super::theme::{self, Tokens};
 use super::widgets;
@@ -9,7 +10,12 @@ pub struct GridActions {
     pub rule_id: Option<String>,
 }
 
-pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) -> GridActions {
+pub fn render_grid(
+    ui: &mut Ui,
+    items: &mut [&mut TargetItem],
+    dark_mode: bool,
+    lang: Lang,
+) -> GridActions {
     let t = Tokens::get(dark_mode);
     let full_w = ui.available_width() - 32.0;
     let mut actions = GridActions::default();
@@ -78,7 +84,15 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(14.0);
-                        if widgets::nav_link(ui, "RULES ↗", 40.0, false, dark_mode).clicked() {
+                        if widgets::nav_link(
+                            ui,
+                            tr(lang, "RULES ↗", "ПРАВИЛА ↗"),
+                            40.0,
+                            false,
+                            dark_mode,
+                        )
+                        .clicked()
+                        {
                             actions.rule_id = Some(item.id.to_string());
                         }
                     });
@@ -111,12 +125,22 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
                         ui.add_space(60.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.add(egui::Label::new(
-                                RichText::new(format!("{} {}", item.name_prefix.trim(), item.name_suffix.trim()))
-                                    .font(egui::FontId::new(17.0, theme::display()))
-                                    .color(t.ink_strong),
-                            ).truncate());
-                            let tag = RichText::new(item.tagline)
+                            let full_name = target_full_name(
+                                lang,
+                                item.id,
+                                item.name_prefix,
+                                item.name_suffix,
+                            );
+                            let tagline = target_tagline(lang, item.id, item.tagline);
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(full_name)
+                                        .font(egui::FontId::new(17.0, theme::display()))
+                                        .color(t.ink_strong),
+                                )
+                                .truncate(),
+                            );
+                            let tag = RichText::new(tagline)
                                 .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                                 .color(t.muted);
                             ui.label(tag);
@@ -131,14 +155,19 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
 
                     // Status Badge
                     let (status_color, status_text) = match item.status {
-                        TargetStatus::Available => (t.muted, "Available"),
-                        TargetStatus::Guarded => (t.warn, "Guarded audit"),
-                        TargetStatus::Cleaned => (t.good, "Cleaned"),
+                        TargetStatus::Available => (t.muted, tr(lang, "Available", "Доступно")),
+                        TargetStatus::Guarded => (t.warn, tr(lang, "Guarded audit", "Защищено")),
+                        TargetStatus::Cleaned => (t.good, tr(lang, "Cleaned", "Очищено")),
                     };
                     widgets::badge(ui, status_text, status_color, dark_mode);
 
                     ui.add_space(8.0);
-                    let meta_text = format!("{} · {} space", item.count, item.size);
+                    let meta_text = format!(
+                        "{} · {} {}",
+                        localize_metric(lang, &item.count),
+                        localize_metric(lang, &item.size),
+                        tr(lang, "space", "объёма")
+                    );
                     ui.label(
                         RichText::new(meta_text)
                             .font(egui::FontId::new(11.5, theme::mono()))
@@ -156,7 +185,7 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
                             ui.add_space(6.0);
                             let purge_btn = widgets::button(
                                 ui,
-                                "PURGE TARGET",
+                                tr(lang, "PURGE TARGET", "ОЧИСТИТЬ"),
                                 widgets::ButtonKind::Primary,
                                 ui.available_width() - 8.0,
                                 dark_mode,

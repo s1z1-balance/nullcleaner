@@ -1,5 +1,6 @@
 use egui::{Align2, CornerRadius, FontId, Rect, Sense, StrokeKind, Ui, pos2, vec2};
 
+use super::i18n::{Lang, tr};
 use super::theme::{self, Tokens};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -25,6 +26,7 @@ pub fn render_sidebar(
     active_tab: &mut AppTab,
     counts: &SidebarCounts,
     dark_mode: bool,
+    lang: Lang,
 ) {
     let t = Tokens::get(dark_mode);
     let sidebar_rect = ui.available_rect_before_wrap();
@@ -34,36 +36,36 @@ pub fn render_sidebar(
         (
             AppTab::Cleaner,
             ("bytes://hard-drive.svg", include_bytes!("../../assets/icons/hard-drive.svg").as_slice()),
-            "Cleaner",
-            "Files and privacy",
+            tr(lang, "Cleaner", "Очистка"),
+            tr(lang, "Files and privacy", "Файлы и приватность"),
             counts.cleaner_count,
         ),
         (
             AppTab::Registry,
             ("bytes://database.svg", include_bytes!("../../assets/icons/database.svg").as_slice()),
-            "Registry",
-            "Integrity checks",
+            tr(lang, "Registry", "Реестр"),
+            tr(lang, "Integrity checks", "Проверка целостности"),
             counts.registry_count,
         ),
         (
             AppTab::Uninstaller,
             ("bytes://app-window.svg", include_bytes!("../../assets/icons/app-window.svg").as_slice()),
-            "Uninstaller",
-            "Installed apps",
+            tr(lang, "Uninstaller", "Деинсталлятор"),
+            tr(lang, "Installed apps", "Установленные программы"),
             counts.uninstaller_count,
         ),
         (
             AppTab::Bloatware,
             ("bytes://shield.svg", include_bytes!("../../assets/icons/shield.svg").as_slice()),
-            "Bloatware",
-            "Apps and policies",
+            tr(lang, "Bloatware", "Ненужное ПО"),
+            tr(lang, "Apps and policies", "Приложения и политики"),
             counts.bloat_count,
         ),
         (
             AppTab::AuditLogs,
             ("bytes://history.svg", include_bytes!("../../assets/icons/history.svg").as_slice()),
-            "Audit logs",
-            "Session activity",
+            tr(lang, "Audit logs", "Журнал аудита"),
+            tr(lang, "Session activity", "Активность сессии"),
             counts.logs_count,
         ),
     ];

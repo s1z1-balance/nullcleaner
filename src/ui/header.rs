@@ -1,3 +1,4 @@
+use super::i18n::{Lang, tr};
 use super::theme::{self, Tokens};
 use super::widgets;
 use egui::{Align, Layout, Rect, RichText, Ui, vec2};
@@ -15,7 +16,12 @@ pub enum HeaderAction {
     Refresh,
 }
 
-pub fn render_header(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: &mut bool) -> HeaderAction {
+pub fn render_header(
+    ui: &mut Ui,
+    view_mode: &mut ViewMode,
+    dark_mode: &mut bool,
+    lang: &mut Lang,
+) -> HeaderAction {
     let t = Tokens::get(*dark_mode);
     let h = theme::HEADER_H;
     let mut action = HeaderAction::None;
@@ -54,11 +60,17 @@ pub fn render_header(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: &mut bool
                     action = HeaderAction::Refresh;
                 }
 
+                // Language switcher: EN / RU
+                if widgets::lang_toggle_button(ui, h, *lang, *dark_mode).clicked() {
+                    lang.toggle();
+                    super::i18n::save_lang(*lang);
+                }
+
                 widgets::rule(ui, h, *dark_mode);
                 ui.add_space(8.0);
 
                 // Segmented View Switch: [ GRID | TABLE ]
-                render_view_switch(ui, view_mode, *dark_mode);
+                render_view_switch(ui, view_mode, *dark_mode, *lang);
             });
         },
     );
@@ -72,11 +84,11 @@ pub fn render_header(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: &mut bool
     action
 }
 
-fn render_view_switch(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: bool) {
+fn render_view_switch(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: bool, lang: Lang) {
     let t = Tokens::get(dark_mode);
     let h = 26.0;
-    let grid_g = widgets::hud_galley(ui, "GRID", t.ink);
-    let table_g = widgets::hud_galley(ui, "TABLE", t.ink);
+    let grid_g = widgets::hud_galley(ui, tr(lang, "GRID", "СЕТКА"), t.ink);
+    let table_g = widgets::hud_galley(ui, tr(lang, "TABLE", "ТАБЛИЦА"), t.ink);
     let seg_w = (grid_g.size().x.max(table_g.size().x) + 20.0).max(54.0);
     let total_w = seg_w * 2.0;
 

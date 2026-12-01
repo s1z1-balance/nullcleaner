@@ -7,6 +7,7 @@ use egui::Context;
 use crate::core::ui::format_bytes;
 use crate::ui::app::SystemCleanerApp;
 use crate::ui::conductor::WorkerResult;
+use crate::ui::i18n::{Lang, localize_metric, target_display_name, target_tagline, tr};
 use crate::ui::model::TargetStatus;
 use crate::ui::theme::{self, Tokens};
 use crate::ui::widgets;
@@ -133,14 +134,22 @@ impl SystemCleanerApp {
                                             egui::Color32::WHITE,
                                         );
                                         ui.add_space(10.0);
-                                        widgets::hud(ui, "TARGET RULE SPECIFICATION", t.muted);
+                                        widgets::hud(
+                                            ui,
+                                            tr(
+                                                self.lang,
+                                                "TARGET RULE SPECIFICATION",
+                                                "СПЕЦИФИКАЦИЯ ПРАВИЛА",
+                                            ),
+                                            t.muted,
+                                        );
                                         ui.with_layout(
                                             egui::Layout::right_to_left(egui::Align::Center),
                                             |ui| {
                                                 ui.add_space(12.0);
                                                 if widgets::nav_link(
                                                     ui,
-                                                    "CLOSE ×",
+                                                    tr(self.lang, "CLOSE ×", "ЗАКРЫТЬ ×"),
                                                     40.0,
                                                     false,
                                                     self.dark_mode,
@@ -166,21 +175,31 @@ impl SystemCleanerApp {
                                 .show(ui, |ui| {
                                     ui.set_width(modal_w - 40.0);
 
+                                    let (name_prefix, name_suffix) = target_display_name(
+                                        self.lang,
+                                        target.id,
+                                        target.name_prefix,
+                                        target.name_suffix,
+                                    );
+                                    let tagline =
+                                        target_tagline(self.lang, target.id, target.tagline);
                                     ui.horizontal(|ui| {
                                         ui.label(
-                                            egui::RichText::new(target.name_prefix)
+                                            egui::RichText::new(name_prefix)
                                                 .font(egui::FontId::new(18.0, theme::display()))
                                                 .color(t.ink_strong),
                                         );
-                                        ui.label(
-                                            egui::RichText::new(target.name_suffix)
-                                                .font(egui::FontId::new(18.0, theme::display()))
-                                                .color(target.color),
-                                        );
+                                        if !name_suffix.is_empty() {
+                                            ui.label(
+                                                egui::RichText::new(name_suffix)
+                                                    .font(egui::FontId::new(18.0, theme::display()))
+                                                    .color(target.color),
+                                            );
+                                        }
                                     });
                                     ui.add_space(2.0);
                                     ui.label(
-                                        egui::RichText::new(target.tagline)
+                                        egui::RichText::new(tagline)
                                             .font(egui::FontId::new(
                                                 12.5,
                                                 egui::FontFamily::Proportional,
@@ -201,7 +220,11 @@ impl SystemCleanerApp {
                                             ui.spacing_mut().item_spacing.y = 8.0;
 
                                             ui.horizontal(|ui| {
-                                                widgets::hud(ui, "RULE ID", t.faint);
+                                                widgets::hud(
+                                                    ui,
+                                                    tr(self.lang, "RULE ID", "ID ПРАВИЛА"),
+                                                    t.faint,
+                                                );
                                                 ui.with_layout(
                                                     egui::Layout::right_to_left(
                                                         egui::Align::Center,
@@ -220,20 +243,44 @@ impl SystemCleanerApp {
                                             });
 
                                             ui.horizontal(|ui| {
-                                                widgets::hud(ui, "CATEGORY", t.faint);
+                                                widgets::hud(
+                                                    ui,
+                                                    tr(self.lang, "CATEGORY", "КАТЕГОРИЯ"),
+                                                    t.faint,
+                                                );
                                                 ui.with_layout(
                                                     egui::Layout::right_to_left(
                                                         egui::Align::Center,
                                                     ),
                                                     |ui| {
                                                         let cat_label = match target.category {
-                                                            "system" => "SYSTEM",
-                                                            "browsers" => "BROWSERS",
-                                                            "apps" => "APPS",
-                                                            "dev" => "DEV & AI",
-                                                            "graphics" => "GRAPHICS",
-                                                            "privacy" => "PRIVACY",
-                                                            "registry" => "REGISTRY",
+                                                            "system" => {
+                                                                tr(self.lang, "SYSTEM", "СИСТЕМА")
+                                                            }
+                                                            "browsers" => tr(
+                                                                self.lang,
+                                                                "BROWSERS",
+                                                                "БРАУЗЕРЫ",
+                                                            ),
+                                                            "apps" => {
+                                                                tr(self.lang, "APPS", "ПРИЛОЖЕНИЯ")
+                                                            }
+                                                            "dev" => tr(
+                                                                self.lang,
+                                                                "DEV & AI",
+                                                                "РАЗРАБОТКА И ИИ",
+                                                            ),
+                                                            "graphics" => {
+                                                                tr(self.lang, "GRAPHICS", "ГРАФИКА")
+                                                            }
+                                                            "privacy" => tr(
+                                                                self.lang,
+                                                                "PRIVACY",
+                                                                "ПРИВАТНОСТЬ",
+                                                            ),
+                                                            "registry" => {
+                                                                tr(self.lang, "REGISTRY", "РЕЕСТР")
+                                                            }
                                                             other => other,
                                                         };
                                                         ui.label(
@@ -249,7 +296,11 @@ impl SystemCleanerApp {
                                             });
 
                                             ui.horizontal(|ui| {
-                                                widgets::hud(ui, "CONFIGURED SCOPE", t.faint);
+                                                widgets::hud(
+                                                    ui,
+                                                    tr(self.lang, "CONFIGURED SCOPE", "ОБЛАСТЬ"),
+                                                    t.faint,
+                                                );
                                                 ui.with_layout(
                                                     egui::Layout::right_to_left(
                                                         egui::Align::Center,
@@ -268,7 +319,11 @@ impl SystemCleanerApp {
                                             });
 
                                             ui.horizontal(|ui| {
-                                                widgets::hud(ui, "DETECTED FOOTPRINT", t.faint);
+                                                widgets::hud(
+                                                    ui,
+                                                    tr(self.lang, "DETECTED FOOTPRINT", "НАЙДЕНО"),
+                                                    t.faint,
+                                                );
                                                 ui.with_layout(
                                                     egui::Layout::right_to_left(
                                                         egui::Align::Center,
@@ -276,7 +331,8 @@ impl SystemCleanerApp {
                                                     |ui| {
                                                         let meta = format!(
                                                             "{} · {}",
-                                                            target.count, target.size
+                                                            localize_metric(self.lang, &target.count),
+                                                            localize_metric(self.lang, &target.size)
                                                         );
                                                         ui.label(
                                                             egui::RichText::new(meta)
@@ -294,15 +350,21 @@ impl SystemCleanerApp {
                                     ui.add_space(14.0);
 
                                     let safety_note = match target.status {
-                                        TargetStatus::Guarded => {
-                                            "GUARDED: Registry entries are strictly verified against disk paths before removal."
-                                        }
-                                        _ if target.id.starts_with("rule_") => {
-                                            "OPT-IN RULE: Loaded from the embedded safe-rule catalog. Root folders are preserved."
-                                        }
-                                        _ => {
-                                            "VERIFIED TARGET: Active OS and application handles are automatically bypassed."
-                                        }
+                                        TargetStatus::Guarded => tr(
+                                            self.lang,
+                                            "GUARDED: Registry entries are strictly verified against disk paths before removal.",
+                                            "ЗАЩИЩЕНО: Записи реестра проверяются по путям на диске перед удалением.",
+                                        ),
+                                        _ if target.id.starts_with("rule_") => tr(
+                                            self.lang,
+                                            "OPT-IN RULE: Loaded from the embedded safe-rule catalog. Root folders are preserved.",
+                                            "ПРАВИЛО КАТАЛОГА: Загружено из встроенного безопасного каталога. Корневые папки сохраняются.",
+                                        ),
+                                        _ => tr(
+                                            self.lang,
+                                            "VERIFIED TARGET: Active OS and application handles are automatically bypassed.",
+                                            "ПРОВЕРЕННАЯ ЦЕЛЬ: Занятые системой и приложениями файлы автоматически пропускаются.",
+                                        ),
                                     };
                                     ui.label(
                                         egui::RichText::new(safety_note)
@@ -314,7 +376,11 @@ impl SystemCleanerApp {
 
                                     if widgets::button(
                                         ui,
-                                        "CLOSE SPECIFICATION",
+                                        tr(
+                                            self.lang,
+                                            "CLOSE SPECIFICATION",
+                                            "ЗАКРЫТЬ СПЕЦИФИКАЦИЮ",
+                                        ),
                                         widgets::ButtonKind::Secondary,
                                         modal_w - 40.0,
                                         self.dark_mode,
@@ -402,14 +468,22 @@ impl SystemCleanerApp {
                                         egui::Color32::WHITE,
                                     );
                                     ui.add_space(10.0);
-                                    widgets::hud(ui, "CONFIRM PURGE EXECUTION", t.muted);
+                                    widgets::hud(
+                                        ui,
+                                        tr(
+                                            self.lang,
+                                            "CONFIRM PURGE EXECUTION",
+                                            "ПОДТВЕРЖДЕНИЕ ОЧИСТКИ",
+                                        ),
+                                        t.muted,
+                                    );
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             ui.add_space(12.0);
                                             if widgets::nav_link(
                                                 ui,
-                                                "ESC · CANCEL ×",
+                                                tr(self.lang, "ESC · CANCEL ×", "ESC · ОТМЕНА ×"),
                                                 40.0,
                                                 false,
                                                 self.dark_mode,
@@ -438,40 +512,56 @@ impl SystemCleanerApp {
                                 // Two-tone Display Title
                                 ui.horizontal(|ui| {
                                     if let Some(st) = single_target {
+                                        let (name_prefix, name_suffix) = target_display_name(
+                                            self.lang,
+                                            st.id,
+                                            st.name_prefix,
+                                            st.name_suffix,
+                                        );
                                         ui.label(
                                             egui::RichText::new(format!(
-                                                "Purge {}",
-                                                st.name_prefix
+                                                "{} {}",
+                                                tr(self.lang, "Purge", "Очистить"),
+                                                name_prefix
                                             ))
                                             .font(egui::FontId::new(18.0, theme::display()))
                                             .color(t.ink_strong),
                                         );
-                                        ui.label(
-                                            egui::RichText::new(st.name_suffix)
-                                                .font(egui::FontId::new(18.0, theme::display()))
-                                                .color(st.color),
-                                        );
+                                        if !name_suffix.is_empty() {
+                                            ui.label(
+                                                egui::RichText::new(name_suffix)
+                                                    .font(egui::FontId::new(18.0, theme::display()))
+                                                    .color(st.color),
+                                            );
+                                        }
                                     } else {
                                         ui.label(
-                                            egui::RichText::new("Purge")
+                                            egui::RichText::new(tr(self.lang, "Purge", "Очистить"))
                                                 .font(egui::FontId::new(18.0, theme::display()))
                                                 .color(t.ink_strong),
                                         );
+                                        let batch_title = match self.lang {
+                                            Lang::En => {
+                                                format!("{} Selected Targets", targets.len())
+                                            }
+                                            Lang::Ru => format!("Выбранные цели ({})", targets.len()),
+                                        };
                                         ui.label(
-                                            egui::RichText::new(format!(
-                                                "{} Selected Targets",
-                                                targets.len()
-                                            ))
-                                            .font(egui::FontId::new(18.0, theme::display()))
-                                            .color(t.bad),
+                                            egui::RichText::new(batch_title)
+                                                .font(egui::FontId::new(18.0, theme::display()))
+                                                .color(t.bad),
                                         );
                                     }
                                 });
 
                                 ui.add_space(2.0);
                                 let subtitle = single_target
-                                    .map(|st| st.tagline)
-                                    .unwrap_or("Permanent removal of verified cache, log, and privacy artifacts.");
+                                    .map(|st| target_tagline(self.lang, st.id, st.tagline))
+                                    .unwrap_or(tr(
+                                        self.lang,
+                                        "Permanent removal of verified cache, log, and privacy artifacts.",
+                                        "Безвозвратное удаление проверенных кэшей, логов и следов активности.",
+                                    ));
                                 ui.label(
                                     egui::RichText::new(subtitle)
                                         .font(egui::FontId::new(
@@ -494,7 +584,11 @@ impl SystemCleanerApp {
                                         ui.spacing_mut().item_spacing.y = 8.0;
 
                                         ui.horizontal(|ui| {
-                                            widgets::hud(ui, "TARGET SCOPE", t.faint);
+                                            widgets::hud(
+                                                ui,
+                                                tr(self.lang, "TARGET SCOPE", "ОБЛАСТЬ ОЧИСТКИ"),
+                                                t.faint,
+                                            );
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(
                                                     egui::Align::Center,
@@ -502,11 +596,14 @@ impl SystemCleanerApp {
                                                 |ui| {
                                                     let scope_str = single_target
                                                         .map(|st| st.scope.to_string())
-                                                        .unwrap_or_else(|| {
-                                                            format!(
+                                                        .unwrap_or_else(|| match self.lang {
+                                                            Lang::En => format!(
                                                                 "{} MODULES QUEUED",
                                                                 targets.len()
-                                                            )
+                                                            ),
+                                                            Lang::Ru => {
+                                                                format!("ЦЕЛЕЙ В ОЧЕРЕДИ: {}", targets.len())
+                                                            }
                                                         });
                                                     ui.label(
                                                         egui::RichText::new(scope_str)
@@ -521,7 +618,15 @@ impl SystemCleanerApp {
                                         });
 
                                         ui.horizontal(|ui| {
-                                            widgets::hud(ui, "ESTIMATED RECLAIM", t.faint);
+                                            widgets::hud(
+                                                ui,
+                                                tr(
+                                                    self.lang,
+                                                    "ESTIMATED RECLAIM",
+                                                    "МОЖНО ОСВОБОДИТЬ",
+                                                ),
+                                                t.faint,
+                                            );
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(
                                                     egui::Align::Center,
@@ -529,7 +634,7 @@ impl SystemCleanerApp {
                                                 |ui| {
                                                     let est_str = if let Some(st) = single_target
                                                     {
-                                                        st.size.clone()
+                                                        localize_metric(self.lang, &st.size)
                                                     } else {
                                                         format_bytes(selected_bytes)
                                                     };
@@ -546,7 +651,15 @@ impl SystemCleanerApp {
                                         });
 
                                         ui.horizontal(|ui| {
-                                            widgets::hud(ui, "SANITIZATION MODE", t.faint);
+                                            widgets::hud(
+                                                ui,
+                                                tr(
+                                                    self.lang,
+                                                    "SANITIZATION MODE",
+                                                    "РЕЖИМ УДАЛЕНИЯ",
+                                                ),
+                                                t.faint,
+                                            );
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(
                                                     egui::Align::Center,
@@ -554,10 +667,21 @@ impl SystemCleanerApp {
                                                 |ui| {
                                                     let (mode_str, mode_col) =
                                                         if self.secure_wipe {
-                                                            ("ZERO OVERWRITE", t.warn)
+                                                            (
+                                                                tr(
+                                                                    self.lang,
+                                                                    "ZERO OVERWRITE",
+                                                                    "ЗАТИРАНИЕ НУЛЯМИ",
+                                                                ),
+                                                                t.warn,
+                                                            )
                                                         } else {
                                                             (
-                                                                "STANDARD + POSIX UNLINK",
+                                                                tr(
+                                                                    self.lang,
+                                                                    "STANDARD + POSIX UNLINK",
+                                                                    "СТАНДАРТНЫЙ + POSIX UNLINK",
+                                                                ),
                                                                 t.accent_ink,
                                                             )
                                                         };
@@ -577,18 +701,22 @@ impl SystemCleanerApp {
                                 ui.add_space(14.0);
 
                                 ui.label(
-                                    egui::RichText::new(
+                                    egui::RichText::new(tr(
+                                        self.lang,
                                         "Open application handles are safely skipped. Unlinked files cannot be recovered.",
-                                    )
+                                        "Открытые файлы безопасно пропускаются. Удалённые файлы нельзя восстановить.",
+                                    ))
                                     .font(egui::FontId::new(11.0, theme::mono()))
                                     .color(t.faint),
                                 );
                                 if self.secure_wipe {
                                     ui.add_space(4.0);
                                     ui.label(
-                                        egui::RichText::new(
+                                        egui::RichText::new(tr(
+                                            self.lang,
                                             "NOTE: Zero-fill overwrite is best-effort on wear-leveled SSDs and cloud storage.",
-                                        )
+                                            "ПРИМЕЧАНИЕ: Затирание нулями на SSD и в облаке работает по мере возможности.",
+                                        ))
                                         .font(egui::FontId::new(10.5, theme::mono()))
                                         .color(t.warn),
                                     );
@@ -600,7 +728,7 @@ impl SystemCleanerApp {
                                 ui.horizontal(|ui| {
                                     if widgets::button(
                                         ui,
-                                        "CANCEL",
+                                        tr(self.lang, "CANCEL", "ОТМЕНА"),
                                         widgets::ButtonKind::Secondary,
                                         135.0,
                                         self.dark_mode,
@@ -612,7 +740,7 @@ impl SystemCleanerApp {
                                     ui.add_space(8.0);
                                     if widgets::button(
                                         ui,
-                                        "EXECUTE PURGE",
+                                        tr(self.lang, "EXECUTE PURGE", "НАЧАТЬ ОЧИСТКУ"),
                                         widgets::ButtonKind::Primary,
                                         modal_w - 40.0 - 135.0 - 8.0,
                                         self.dark_mode,
@@ -656,7 +784,12 @@ impl SystemCleanerApp {
                         ui.spacing_mut().item_spacing.y = 6.0;
 
                         if let Some(err) = &self.update_error {
-                            widgets::eyebrow(ui, "UPDATE ERROR", "UPDATE FAILED", dark);
+                            widgets::eyebrow(
+                                ui,
+                                tr(self.lang, "UPDATE ERROR", "ОШИБКА ОБНОВЛЕНИЯ"),
+                                tr(self.lang, "UPDATE FAILED", "НЕ УДАЛОСЬ ОБНОВИТЬ"),
+                                dark,
+                            );
                             ui.label(
                                 egui::RichText::new(err)
                                     .font(egui::FontId::new(11.0, theme::mono()))
@@ -665,7 +798,7 @@ impl SystemCleanerApp {
                             ui.horizontal(|ui| {
                                 if widgets::button(
                                     ui,
-                                    "DISMISS",
+                                    tr(self.lang, "DISMISS", "ЗАКРЫТЬ"),
                                     widgets::ButtonKind::Secondary,
                                     0.0,
                                     dark,
@@ -676,7 +809,7 @@ impl SystemCleanerApp {
                                 }
                                 if widgets::button(
                                     ui,
-                                    "RELEASES PAGE ↗",
+                                    tr(self.lang, "RELEASES PAGE ↗", "СТРАНИЦА РЕЛИЗОВ ↗"),
                                     widgets::ButtonKind::Primary,
                                     0.0,
                                     dark,
@@ -690,23 +823,41 @@ impl SystemCleanerApp {
                                 }
                             });
                         } else {
-                            widgets::eyebrow(ui, "UPDATE", "NEW VERSION AVAILABLE", dark);
+                            widgets::eyebrow(
+                                ui,
+                                tr(self.lang, "UPDATE", "ОБНОВЛЕНИЕ"),
+                                tr(self.lang, "NEW VERSION AVAILABLE", "ДОСТУПНА НОВАЯ ВЕРСИЯ"),
+                                dark,
+                            );
+                            let version_msg = match self.lang {
+                                Lang::En => {
+                                    format!("Version {} is ready to install.", update.version())
+                                }
+                                Lang::Ru => {
+                                    format!("Версия {} готова к установке.", update.version())
+                                }
+                            };
                             ui.label(
-                                egui::RichText::new(format!(
-                                    "Version {} is ready to install.",
-                                    update.version()
-                                ))
-                                .font(egui::FontId::new(13.0, theme::display()))
-                                .color(t.ink_strong),
+                                egui::RichText::new(version_msg)
+                                    .font(egui::FontId::new(13.0, theme::display()))
+                                    .color(t.ink_strong),
                             );
 
                             if self.updating {
-                                widgets::hud(ui, "DOWNLOADING & INSTALLING UPDATE...", t.warn);
+                                widgets::hud(
+                                    ui,
+                                    tr(
+                                        self.lang,
+                                        "DOWNLOADING & INSTALLING UPDATE...",
+                                        "ЗАГРУЗКА И УСТАНОВКА ОБНОВЛЕНИЯ...",
+                                    ),
+                                    t.warn,
+                                );
                             } else {
                                 ui.horizontal(|ui| {
                                     if widgets::button(
                                         ui,
-                                        "DISMISS",
+                                        tr(self.lang, "DISMISS", "ПОЗЖЕ"),
                                         widgets::ButtonKind::Secondary,
                                         0.0,
                                         dark,
@@ -717,7 +868,7 @@ impl SystemCleanerApp {
                                     }
                                     if widgets::button(
                                         ui,
-                                        "UPDATE NOW",
+                                        tr(self.lang, "UPDATE NOW", "ОБНОВИТЬ"),
                                         widgets::ButtonKind::Primary,
                                         0.0,
                                         dark,

@@ -180,17 +180,18 @@ pub fn setup_custom_fonts(ctx: &egui::Context) {
     );
     fonts.families.insert(
         FontFamily::Name("mono".into()),
-        vec!["GeistMono".to_owned()],
+        vec!["GeistMono".to_owned(), "Inter".to_owned()],
     );
     fonts.families.insert(
         FontFamily::Name("mono-bold".into()),
-        vec!["GeistMono".to_owned()],
+        vec!["GeistMono".to_owned(), "Inter".to_owned()],
     );
 
     if let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) {
         prop.insert(0, "Inter".to_owned());
     }
     if let Some(m) = fonts.families.get_mut(&FontFamily::Monospace) {
+        m.insert(0, "Inter".to_owned());
         m.insert(0, "GeistMono".to_owned());
     }
 
