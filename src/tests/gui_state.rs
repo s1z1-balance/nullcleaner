@@ -5,6 +5,78 @@ use crate::ui::app::{SystemCleanerApp, TargetReport, WorkerResult};
 use crate::ui::model::TargetStatus;
 
 #[test]
+fn late_app_icons_replace_placeholders_before_pixel_buffers_are_released() {
+    use std::sync::Arc;
+
+    use crate::ui::sidebar::AppTab;
+    use crate::ui::uninstaller_view::{draw_app_icon_or_monogram, release_uploaded_icon_buffers};
+    use crate::uninstaller::{AppSource, InstalledApp, InstallerKind};
+
+    let mut app = SystemCleanerApp::default();
+    app.active_tab = AppTab::Uninstaller;
+    app.uninstaller_state.icons_loading = true;
+    app.uninstaller_state.apps.push(InstalledApp {
+        id: "test::late_icon".to_string(),
+        registry_subkey: String::new(),
+        display_name: "test app".to_string(),
+        display_version: String::new(),
+        publisher: String::new(),
+        install_date: String::new(),
+        install_location: None,
+        uninstall_string: String::new(),
+        quiet_uninstall_string: None,
+        display_icon: None,
+        estimated_size_bytes: 0,
+        source: AppSource::Win32User,
+        installer_kind: InstallerKind::Generic,
+        icon_image: None,
+    });
+    let ctx = egui::Context::default();
+    let _ = ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            draw_app_icon_or_monogram(
+                ui,
+                &mut app.uninstaller_state.icon_cache,
+                &app.uninstaller_state.apps[0],
+                26.0,
+                false,
+            );
+        });
+    });
+
+    app.tx
+        .send(WorkerResult::AppIconsLoaded {
+            icons: vec![(
+                "test::late_icon".to_string(),
+                Some(Arc::new(egui::ColorImage::new([2, 2], egui::Color32::RED))),
+            )],
+        })
+        .expect("send late icon");
+    app.check_worker_messages();
+    assert!(!app.uninstaller_state.icons_loading);
+    assert!(app.uninstaller_state.icons_loaded);
+    assert!(app.uninstaller_state.apps[0].icon_image.is_some());
+
+    release_uploaded_icon_buffers(&mut app.uninstaller_state);
+    assert!(app.uninstaller_state.apps[0].icon_image.is_some());
+
+    let _ = ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            draw_app_icon_or_monogram(
+                ui,
+                &mut app.uninstaller_state.icon_cache,
+                &app.uninstaller_state.apps[0],
+                26.0,
+                false,
+            );
+        });
+    });
+    assert!(app.uninstaller_state.icon_cache["test::late_icon"].is_some());
+    release_uploaded_icon_buffers(&mut app.uninstaller_state);
+    assert!(app.uninstaller_state.apps[0].icon_image.is_none());
+}
+
+#[test]
 fn purge_preempts_inflight_scan_without_blocking() {
     let mut app = SystemCleanerApp::default();
     // Simulate an active background startup scan

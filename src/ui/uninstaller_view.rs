@@ -52,6 +52,7 @@ pub struct UninstallerUiState {
     pub last_report: Option<UninstallReport>,
     pub icon_cache: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     pub icons_loaded: bool,
+    pub icons_loading: bool,
 }
 
 impl Default for UninstallerUiState {
@@ -72,6 +73,7 @@ impl Default for UninstallerUiState {
             last_report: None,
             icon_cache: std::collections::HashMap::new(),
             icons_loaded: false,
+            icons_loading: false,
         }
     }
 }
@@ -82,7 +84,7 @@ pub fn release_uploaded_icon_buffers(state: &mut UninstallerUiState) {
         return;
     }
     for app in &mut state.apps {
-        if app.icon_image.is_some() && state.icon_cache.contains_key(&app.id) {
+        if app.icon_image.is_some() && state.icon_cache.get(&app.id).is_some_and(Option::is_some) {
             app.icon_image = None;
         }
     }
@@ -114,15 +116,16 @@ pub fn draw_app_icon_or_monogram(
     let t = Tokens::get(dark_mode);
     let (rect, _) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
 
-    let maybe_handle = icon_cache.entry(app.id.clone()).or_insert_with(|| {
-        app.icon_image.as_ref().map(|img_arc| {
-            ui.ctx().load_texture(
-                format!("app_icon_{}", app.id),
-                (**img_arc).clone(),
-                egui::TextureOptions::LINEAR,
-            )
-        })
-    });
+    let maybe_handle = icon_cache.entry(app.id.clone()).or_default();
+    if maybe_handle.is_none()
+        && let Some(img_arc) = &app.icon_image
+    {
+        *maybe_handle = Some(ui.ctx().load_texture(
+            format!("app_icon_{}", app.id),
+            (**img_arc).clone(),
+            egui::TextureOptions::LINEAR,
+        ));
+    }
 
     if let Some(handle) = maybe_handle {
         ui.painter().rect_filled(rect, CornerRadius::same(4), t.bg);

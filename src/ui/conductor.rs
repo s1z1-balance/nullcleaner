@@ -138,11 +138,12 @@ impl SystemCleanerApp {
     pub(crate) fn run_apps_icon_load(&mut self) {
         if self.uninstaller_state.apps.is_empty()
             || self.uninstaller_state.icons_loaded
+            || self.uninstaller_state.icons_loading
             || self.uninstaller_state.is_scanning
         {
             return;
         }
-        self.uninstaller_state.icons_loaded = true;
+        self.uninstaller_state.icons_loading = true;
         let mut batch: Vec<InstalledApp> = self.uninstaller_state.apps.clone();
         let tx = self.tx.clone();
         thread::spawn(move || {
@@ -556,15 +557,24 @@ impl SystemCleanerApp {
                     self.uninstaller_state.icons_loaded =
                         apps.iter().any(|a| a.icon_image.is_some());
                     self.uninstaller_state.apps = apps;
+                    if self.active_tab == AppTab::Uninstaller {
+                        self.run_apps_icon_load();
+                    }
                 }
                 WorkerResult::AppIconsLoaded { icons } => {
+                    self.uninstaller_state.icons_loading = false;
                     if self.active_tab == AppTab::Uninstaller {
+                        self.uninstaller_state.icons_loaded = true;
                         let mut map: std::collections::HashMap<
                             String,
                             Option<Arc<egui::ColorImage>>,
                         > = icons.into_iter().collect();
                         for app in &mut self.uninstaller_state.apps {
-                            if !self.uninstaller_state.icon_cache.contains_key(&app.id)
+                            if self
+                                .uninstaller_state
+                                .icon_cache
+                                .get(&app.id)
+                                .is_none_or(Option::is_none)
                                 && let Some(img) = map.remove(&app.id)
                             {
                                 app.icon_image = img;

@@ -38,6 +38,13 @@ pub fn extract_for_app(app: &InstalledApp) -> Option<std::sync::Arc<ColorImage>>
 
 /// Resolves the candidate icon file path and index for an installed application.
 pub fn resolve_icon_path(app: &InstalledApp) -> Option<(PathBuf, i32)> {
+    if app.source.is_store_app()
+        && let Some(root) = &app.install_location
+        && let Some(path) = store_icon_path(root)
+    {
+        return Some((path, 0));
+    }
+
     if let Some(raw_icon) = &app.display_icon {
         if let Some(res) = parse_icon_target(raw_icon) {
             if res.0.exists() {
@@ -79,6 +86,85 @@ pub fn resolve_icon_path(app: &InstalledApp) -> Option<(PathBuf, i32)> {
     None
 }
 
+fn store_icon_path(root: &Path) -> Option<PathBuf> {
+    let xml = std::fs::read_to_string(root.join("AppxManifest.xml")).ok()?;
+    let doc = roxmltree::Document::parse(xml.trim_start_matches('\u{feff}')).ok()?;
+    let visual_elements = doc.descendants().filter(|node| {
+        node.is_element()
+            && node.tag_name().name() == "VisualElements"
+            && node.attribute("AppListEntry") != Some("none")
+    });
+    let logos = visual_elements
+        .flat_map(|node| {
+            [
+                node.attribute("Square44x44Logo"),
+                node.attribute("Square150x150Logo"),
+            ]
+            .into_iter()
+            .flatten()
+        })
+        .chain(doc.descendants().filter_map(|node| {
+            (node.is_element()
+                && node.tag_name().name() == "Logo"
+                && node
+                    .parent_element()
+                    .is_some_and(|p| p.tag_name().name() == "Properties"))
+            .then(|| node.text())
+            .flatten()
+        }));
+
+    for logo in logos {
+        let path = root.join(logo);
+        if path.is_file() {
+            return Some(path);
+        }
+        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let Some(ext) = path.extension() else {
+            continue;
+        };
+        let Ok(entries) = std::fs::read_dir(path.parent()?) else {
+            continue;
+        };
+        let prefix = format!("{stem}.");
+        let mut variants: Vec<_> = entries
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|p| {
+                p.extension() == Some(ext)
+                    && p.file_name()
+                        .and_then(|s| s.to_str())
+                        .is_some_and(|s| s.starts_with(&prefix))
+                    && p.is_file()
+            })
+            .collect();
+        variants.sort();
+        if let Some(path) = variants.into_iter().next() {
+            return Some(path);
+        }
+    }
+    None
+}
+
+fn bounded_icon(size: [usize; 2], rgba: &[u8]) -> ColorImage {
+    let [width, height] = size;
+    if width <= 64 && height <= 64 {
+        return ColorImage::from_rgba_unmultiplied(size, rgba);
+    }
+    let max = width.max(height);
+    let target_w = (width * 48 / max).max(1);
+    let target_h = (height * 48 / max).max(1);
+    let mut scaled = Vec::with_capacity(target_w * target_h * 4);
+    for y in 0..target_h {
+        for x in 0..target_w {
+            let index = ((y * height / target_h) * width + x * width / target_w) * 4;
+            scaled.extend_from_slice(&rgba[index..index + 4]);
+        }
+    }
+    ColorImage::from_rgba_unmultiplied([target_w, target_h], &scaled)
+}
+
 fn parse_icon_target(raw: &str) -> Option<(PathBuf, i32)> {
     let trimmed = raw.trim().trim_matches('"');
     if trimmed.is_empty() {
@@ -116,6 +202,18 @@ pub fn extract_app_icon(path: &Path, icon_index: i32) -> Option<ColorImage> {
     use std::ffi::c_void;
     use std::mem::size_of;
     use std::os::windows::ffi::OsStrExt;
+
+    if path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
+    {
+        let bytes = std::fs::read(path).ok()?;
+        let icon = eframe::icon_data::from_png_bytes(&bytes).ok()?;
+        return Some(bounded_icon(
+            [icon.width as usize, icon.height as usize],
+            &icon.rgba,
+        ));
+    }
 
     #[repr(C)]
     #[allow(non_snake_case)]
@@ -343,29 +441,7 @@ pub fn extract_app_icon(path: &Path, icon_index: i32) -> Option<ColorImage> {
             }
         }
 
-        // Cap very large icons (e.g. 256x256) at 48x48 to bound per-app RAM usage.
-        if width > 64 || height > 64 {
-            let target_w = 48usize;
-            let target_h = 48usize;
-            let mut scaled = Vec::with_capacity(target_w * target_h * 4);
-            for y in 0..target_h {
-                let sy = (y * height) / target_h;
-                for x in 0..target_w {
-                    let sx = (x * width) / target_w;
-                    let idx = (sy * width + sx) * 4;
-                    scaled.extend_from_slice(&bgra_buf[idx..idx + 4]);
-                }
-            }
-            return Some(ColorImage::from_rgba_unmultiplied(
-                [target_w, target_h],
-                &scaled,
-            ));
-        }
-
-        Some(ColorImage::from_rgba_unmultiplied(
-            [width, height],
-            &bgra_buf,
-        ))
+        Some(bounded_icon([width, height], &bgra_buf))
     }
 }
 

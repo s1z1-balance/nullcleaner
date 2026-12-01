@@ -123,6 +123,7 @@ impl eframe::App for SystemCleanerApp {
         if self.metrics.is_busy
             || self.uninstaller_state.is_scanning
             || self.uninstaller_state.is_uninstalling
+            || self.uninstaller_state.icons_loading
         {
             ctx.request_repaint_after(Duration::from_millis(80));
         }

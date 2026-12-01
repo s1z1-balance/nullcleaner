@@ -1731,6 +1731,7 @@ dependencies = [
  "eframe",
  "egui",
  "egui_extras",
+ "roxmltree",
  "self_update",
  "semver",
  "serde",

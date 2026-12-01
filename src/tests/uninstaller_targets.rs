@@ -482,3 +482,52 @@ fn lazy_app_scan_omits_icon_buffers_until_requested() {
         "extract_icons_for_apps should populate icons on demand"
     );
 }
+
+#[test]
+fn store_icons_load_manifest_logos_and_scaled_png_assets() {
+    use crate::uninstaller::icons::{extract_for_app, resolve_icon_path};
+
+    let sb = EnvSandbox::new("store_icons");
+    let assets = sb.root.join("Images");
+    fs::create_dir_all(&assets).expect("create package assets");
+    let logo = assets.join("App&Logo.scale-200.png");
+    fs::write(&logo, include_bytes!("../../assets/icon.png")).expect("write package logo");
+    fs::write(
+        sb.root.join("AppxManifest.xml"),
+        "\u{feff}<Package xmlns='urn:test' xmlns:visual='urn:visual'>
+            <Applications>
+                <Application><visual:VisualElements AppListEntry='none' Square44x44Logo='hidden.png'/></Application>
+                <Application><visual:VisualElements Square44x44Logo='Images/App&amp;Logo.png'/></Application>
+            </Applications>
+        </Package>",
+    )
+    .expect("write package manifest");
+    let app = InstalledApp {
+        id: "AppX::icon_test".to_string(),
+        registry_subkey: String::new(),
+        display_name: "test store app".to_string(),
+        display_version: String::new(),
+        publisher: String::new(),
+        install_date: String::new(),
+        install_location: Some(sb.root.clone()),
+        uninstall_string: String::new(),
+        quiet_uninstall_string: None,
+        display_icon: None,
+        estimated_size_bytes: 0,
+        source: AppSource::WindowsStoreAppX,
+        installer_kind: InstallerKind::AppX,
+        icon_image: None,
+    };
+    assert_eq!(resolve_icon_path(&app), Some((logo.clone(), 0)));
+    let image = extract_for_app(&app).expect("decode package logo");
+    assert!(image.width() > 0 && image.width() <= 64);
+    assert!(image.height() > 0 && image.height() <= 64);
+    assert!(image.pixels.iter().any(|pixel| pixel.a() > 0));
+
+    fs::write(
+        sb.root.join("AppxManifest.xml"),
+        "<Package><Properties><Logo>Images/App&amp;Logo.png</Logo></Properties></Package>",
+    )
+    .expect("write package properties logo");
+    assert_eq!(resolve_icon_path(&app), Some((logo, 0)));
+}
