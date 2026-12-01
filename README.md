@@ -12,6 +12,7 @@ A Windows cleanup utility built with Rust and egui. Scan temporary files and pri
 - Uninstall Win32 and AppX applications and inspect leftover files and registry entries.
 - Review preinstalled apps and policies by risk level before selecting them for removal.
 - View audit logs and switch between table and grid views.
+- switch between english, russian, ukrainian, and german.
 - Use the command line to scan, clean, manage startup entries, and produce JSON output.
 
 ## Build and run

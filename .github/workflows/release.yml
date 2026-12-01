@@ -20,20 +20,41 @@ jobs:
           targets: x86_64-pc-windows-msvc
 
       - name: Build Release
-        run: cargo build --release
+        run: cargo build --release --locked
+
+      - name: Test
+        run: cargo test --locked -- --test-threads=1
+
+      - name: Install NSIS
+        run: choco install nsis --yes --no-progress
 
       - name: Package Windows Artifacts
         shell: pwsh
         run: |
-          Copy-Item target/release/nullcleaner.exe nullcleaner-x86_64-pc-windows-msvc.exe
-          Compress-Archive -Path target/release/nullcleaner.exe -DestinationPath nullcleaner-x86_64-pc-windows-msvc.zip
+          $version = (cargo metadata --no-deps --format-version 1 --locked | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_NAME -ne "v$version") {
+            throw "release tag does not match package version"
+          }
+          New-Item -ItemType Directory -Path target/release-dist -Force | Out-Null
+          Copy-Item target/release/nullcleaner.exe target/release-dist/nullcleaner.exe
+          Compress-Archive -Path target/release/nullcleaner.exe -DestinationPath "target/release-dist/nullcleaner-$version-portable.zip"
+          & (Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe') installer/nullcleaner.nsi
+          if ($LASTEXITCODE -ne 0) {
+            throw "installer build failed"
+          }
+          $assets = @('nullcleaner.exe', "nullcleaner-$version-portable.zip", "nullcleaner-$version-setup.exe")
+          $checksums = foreach ($asset in $assets) {
+            $hash = (Get-FileHash -LiteralPath "target/release-dist/$asset" -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $asset"
+          }
+          $checksums | Set-Content -LiteralPath target/release-dist/SHA256SUMS.txt -Encoding ascii
 
       - name: Upload Release Asset
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            nullcleaner-x86_64-pc-windows-msvc.zip
-            nullcleaner-x86_64-pc-windows-msvc.exe
-            target/release/nullcleaner.exe
+            target/release-dist/*
+          fail_on_unmatched_files: true
+          generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

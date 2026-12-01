@@ -1,6 +1,6 @@
 Unicode True
 !include "MUI2.nsh"
-!define VERSION "0.3.0"
+!define VERSION "0.3.1"
 
 Name "nullcleaner"
 OutFile "..\target\release-dist\nullcleaner-${VERSION}-setup.exe"
