@@ -62,14 +62,18 @@ impl SystemCleanerApp {
             &mut self.uninstaller_state,
             self.secure_wipe,
             self.dark_mode,
+            self.lang,
         ) {
             self.run_app_uninstall(app, opts);
         }
 
         // 3. Bloatware removal consent modal
-        if let Some(true) =
-            bloat_view::render_bloat_consent_modal(ctx, &mut self.bloat_state, self.dark_mode)
-        {
+        if let Some(true) = bloat_view::render_bloat_consent_modal(
+            ctx,
+            &mut self.bloat_state,
+            self.dark_mode,
+            self.lang,
+        ) {
             let create_restore = self.bloat_state.create_restore;
             self.run_bloat_removal(create_restore);
         }
@@ -545,6 +549,8 @@ impl SystemCleanerApp {
                                                 format!("{} Selected Targets", targets.len())
                                             }
                                             Lang::Ru => format!("Выбранные цели ({})", targets.len()),
+                                            Lang::Uk => format!("Вибрані цілі ({})", targets.len()),
+                                            Lang::De => format!("Ausgewählte Ziele ({})", targets.len()),
                                         };
                                         ui.label(
                                             egui::RichText::new(batch_title)
@@ -604,6 +610,8 @@ impl SystemCleanerApp {
                                                             Lang::Ru => {
                                                                 format!("ЦЕЛЕЙ В ОЧЕРЕДИ: {}", targets.len())
                                                             }
+                                                            Lang::Uk => format!("Цілей у черзі: {}", targets.len()),
+                                                            Lang::De => format!("Ziele in der Warteschlange: {}", targets.len()),
                                                         });
                                                     ui.label(
                                                         egui::RichText::new(scope_str)
@@ -835,6 +843,12 @@ impl SystemCleanerApp {
                                 }
                                 Lang::Ru => {
                                     format!("Версия {} готова к установке.", update.version())
+                                }
+                                Lang::Uk => {
+                                    format!("Версія {} готова до встановлення.", update.version())
+                                }
+                                Lang::De => {
+                                    format!("Version {} kann installiert werden.", update.version())
                                 }
                             };
                             ui.label(

@@ -179,7 +179,7 @@ impl eframe::App for SystemCleanerApp {
                     let footer_str = format!(
                         "{}  ·  {}",
                         tr(self.lang, "CHECKED JUST NOW", "ПРОВЕРЕНО ТОЛЬКО ЧТО"),
-                        self.metrics.status_text
+                        i18n::text(self.lang, &self.metrics.status_text)
                     );
                     widgets::hud(ui, &footer_str, t.faint);
 

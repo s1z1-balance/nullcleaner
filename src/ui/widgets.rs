@@ -261,29 +261,193 @@ pub fn lang_toggle_button(
     dark: bool,
 ) -> Response {
     let t = Tokens::get(dark);
-    let (rect, resp) = ui.allocate_exact_size(vec2(44.0, height), Sense::click());
+    let (slot, resp) = ui.allocate_exact_size(vec2(88.0, height), Sense::click());
+    let popup_id = resp.id.with("languages");
     let hovered = resp.hovered();
+    let open = ui.memory(|mem| mem.is_popup_open(popup_id));
+    let active = hovered || resp.has_focus() || open;
+    let expanded = ui.ctx().animate_bool_with_time_and_easing(
+        resp.id.with("expanded"),
+        open,
+        0.16,
+        egui::emath::easing::quadratic_out,
+    );
+    let hover = ui.ctx().animate_bool_with_time_and_easing(
+        resp.id.with("hover"),
+        active,
+        0.16,
+        egui::emath::easing::quadratic_out,
+    );
+    let press = ui.ctx().animate_bool_with_time_and_easing(
+        resp.id.with("press"),
+        resp.is_pointer_button_down_on(),
+        0.12,
+        egui::emath::easing::quadratic_out,
+    );
+    let scale = 1.0 - 0.03 * press;
+    let rect = Rect::from_center_size(slot.center(), vec2(80.0, 28.0) * scale);
+    let ink = t.ink.lerp_to_gamma(t.ink_strong, hover);
+    let stroke = if resp.has_focus() {
+        Stroke::new(1.0_f32, t.accent)
+    } else {
+        Stroke::new(1.0_f32, t.line.lerp_to_gamma(t.line_strong, hover))
+    };
 
-    ui.painter().rect_filled(
+    ui.painter().rect(
         rect,
-        CornerRadius::ZERO,
-        if hovered {
-            t.sunken
-        } else {
-            Color32::TRANSPARENT
-        },
+        CornerRadius::same(6),
+        t.bg.lerp_to_gamma(t.sunken, hover),
+        stroke,
+        egui::StrokeKind::Inside,
     );
 
-    let g = caps(
-        ui,
-        lang.code(),
-        11.5,
-        theme::mono_bold(),
-        0.5,
-        if hovered { t.ink_strong } else { t.muted },
+    let icon_rect = Rect::from_center_size(
+        rect.center() - vec2(24.0, 0.0) * scale,
+        vec2(16.0, 16.0) * scale,
     );
-    paint_centred(ui, rect, g, if hovered { t.ink_strong } else { t.muted });
-    resp.on_hover_text(lang.tooltip())
+    egui::Image::from_bytes(
+        "bytes://globe.svg",
+        include_bytes!("../../assets/icons/globe.svg"),
+    )
+    .tint(t.muted.lerp_to_gamma(t.ink_strong, hover))
+    .paint_at(ui, icon_rect);
+
+    let g = ui.painter().layout_no_wrap(
+        lang.code().to_owned(),
+        egui::FontId::new(12.0 * scale, theme::mono()),
+        ink,
+    );
+    let label_rect = Rect::from_center_size(rect.center(), vec2(16.0, 20.0));
+    paint_centred(ui, label_rect, g, ink);
+    let c = rect.center() + vec2(24.0, 0.0) * scale;
+    let dy = (1.5 - 3.0 * expanded) * scale;
+    ui.painter().add(egui::Shape::line(
+        vec![
+            c + vec2(-3.0 * scale, -dy),
+            c + vec2(0.0, dy),
+            c + vec2(3.0 * scale, -dy),
+        ],
+        Stroke::new(1.25_f32, t.muted.lerp_to_gamma(t.ink_strong, hover)),
+    ));
+    resp.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), lang.tooltip())
+    });
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(lang.tooltip())
+}
+
+pub fn language_menu(ui: &mut Ui, height: f32, lang: &mut super::i18n::Lang, dark: bool) {
+    let t = Tokens::get(dark);
+    let resp = lang_toggle_button(ui, height, *lang, dark);
+    let popup_id = resp.id.with("languages");
+    if resp.clicked() {
+        ui.memory_mut(|mem| mem.toggle_popup(popup_id));
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        ui.memory_mut(|mem| mem.close_popup());
+    }
+    let open = ui.memory(|mem| mem.is_popup_open(popup_id));
+    let progress = ui.ctx().animate_bool_with_time_and_easing(
+        popup_id.with("visibility"),
+        open,
+        0.18,
+        egui::emath::easing::quadratic_out,
+    );
+    if progress <= 0.0 {
+        return;
+    }
+
+    let menu = egui::Area::new(popup_id)
+        .kind(egui::UiKind::Popup)
+        .order(egui::Order::Foreground)
+        .fixed_pos(resp.rect.left_bottom() + vec2(4.0, -6.0 * (1.0 - progress)))
+        .interactable(open)
+        .fade_in(false)
+        .show(ui.ctx(), |ui| {
+            ui.set_opacity(progress);
+            if !open {
+                ui.disable();
+            }
+            egui::Frame::new()
+                .fill(t.bg)
+                .stroke(t.hairline())
+                .corner_radius(8)
+                .inner_margin(egui::Margin::same(6))
+                .show(ui, |ui| {
+                    ui.set_width(200.0);
+                    ui.spacing_mut().item_spacing.y = 4.0;
+                    for option in super::i18n::Lang::ALL {
+                        let selected = *lang == option;
+                        let (rect, row) = ui.allocate_exact_size(vec2(200.0, 36.0), Sense::click());
+                        let hover = ui.ctx().animate_bool_with_time_and_easing(
+                            row.id.with("hover"),
+                            row.hovered() || row.has_focus(),
+                            0.12,
+                            egui::emath::easing::quadratic_out,
+                        );
+                        let fill = if selected {
+                            t.sunken
+                        } else {
+                            t.bg.lerp_to_gamma(t.sunken, hover)
+                        };
+                        ui.painter().rect_filled(rect, CornerRadius::same(4), fill);
+                        if row.has_focus() {
+                            ui.painter().rect_stroke(
+                                rect,
+                                CornerRadius::same(4),
+                                Stroke::new(1.0_f32, t.accent),
+                                egui::StrokeKind::Inside,
+                            );
+                        }
+                        let c = egui::pos2(rect.left() + 16.0, rect.center().y);
+                        if selected {
+                            ui.painter().add(egui::Shape::line(
+                                vec![
+                                    c + vec2(-4.0, 0.0),
+                                    c + vec2(-1.0, 3.0),
+                                    c + vec2(5.0, -3.0),
+                                ],
+                                Stroke::new(1.5_f32, t.accent_ink),
+                            ));
+                        }
+                        ui.painter().text(
+                            egui::pos2(rect.left() + 36.0, rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            option.name(),
+                            egui::FontId::proportional(13.0),
+                            t.ink,
+                        );
+                        ui.painter().text(
+                            egui::pos2(rect.right() - 12.0, rect.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            option.code(),
+                            egui::FontId::new(11.0, theme::mono()),
+                            t.muted,
+                        );
+                        row.widget_info(|| {
+                            egui::WidgetInfo::selected(
+                                egui::WidgetType::SelectableLabel,
+                                ui.is_enabled(),
+                                selected,
+                                option.name(),
+                            )
+                        });
+                        if row
+                            .on_hover_cursor(egui::CursorIcon::PointingHand)
+                            .clicked()
+                        {
+                            if !selected {
+                                *lang = option;
+                                super::i18n::save_lang(option);
+                            }
+                            ui.memory_mut(|mem| mem.close_popup());
+                        }
+                    }
+                });
+        });
+    if open && resp.clicked_elsewhere() && menu.response.clicked_elsewhere() {
+        ui.memory_mut(|mem| mem.close_popup());
+    }
 }
 
 pub struct FilterOption<'a> {

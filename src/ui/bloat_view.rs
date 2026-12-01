@@ -1,7 +1,7 @@
 use egui::{Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, StrokeKind, Ui, vec2};
 
 use super::header::ViewMode;
-use super::i18n::{Lang, tr};
+use super::i18n::{Lang, text, tr};
 use super::theme::{self, Tokens};
 use super::uninstaller_view::draw_progress_bar;
 use super::widgets;
@@ -96,7 +96,7 @@ pub fn render_bloat_view(
                 BloatRisk::Expert => tr(lang, "EXPERT", "ЭКСПЕРТ"),
             };
             widgets::badge(ui, risk_lbl, risk_color(risk, &t), dark_mode)
-                .on_hover_text(risk.description());
+                .on_hover_text(text(lang, risk.description()));
             ui.add_space(6.0);
         }
     });
@@ -252,15 +252,15 @@ pub fn render_bloat_view(
                     (
                         p.map(|p| p.fraction).unwrap_or(0.0),
                         p.map(|p| p.item_name.clone())
-                            .unwrap_or_else(|| "WORKING".to_string()),
+                            .unwrap_or_else(|| text(lang, "WORKING").to_string()),
                         p.map(|p| p.detail.clone())
-                            .unwrap_or_else(|| "Starting...".to_string()),
+                            .unwrap_or_else(|| text(lang, "Starting...").to_string()),
                         t.warn,
                     )
                 } else if let Some(r) = &state.last_report {
                     (
                         1.0,
-                        "DEBLOAT COMPLETE".to_string(),
+                        text(lang, "DEBLOAT COMPLETE").to_string(),
                         format!(
                             "{} processed · {} removed · {} failed · restore point {}",
                             r.items_processed,
@@ -305,7 +305,7 @@ pub fn render_bloat_view(
                         .color(t.ink),
                 );
                 ui.add_space(8.0);
-                widgets::hud(ui, "EXECUTION LOG", t.faint);
+                widgets::hud(ui, text(lang, "EXECUTION LOG"), t.faint);
                 egui::ScrollArea::vertical()
                     .max_height(120.0)
                     .stick_to_bottom(true)
@@ -326,8 +326,8 @@ pub fn render_bloat_view(
     egui::ScrollArea::vertical()
         .auto_shrink([false; 2])
         .show(ui, |ui| match view_mode {
-            ViewMode::Grid => render_bloat_grid(ui, state, dark_mode),
-            ViewMode::Table => render_bloat_table(ui, state, dark_mode),
+            ViewMode::Grid => render_bloat_grid(ui, state, dark_mode, lang),
+            ViewMode::Table => render_bloat_table(ui, state, dark_mode, lang),
         });
 
     ui.add_space(24.0);
@@ -335,7 +335,7 @@ pub fn render_bloat_view(
 }
 
 /// Matches the Purifier Grid (grid_view.rs) pixel-for-pixel.
-fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
+fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool, lang: Lang) {
     let t = Tokens::get(dark_mode);
     let full_w = ui.available_width() - 32.0;
 
@@ -345,7 +345,7 @@ fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
                 ui.add_space(16.0);
                 ui.label(
                     RichText::new(
-                        "No removable bloatware or unapplied privacy policies detected on this system.",
+                        text(lang, "No removable bloatware or unapplied privacy policies detected on this system."),
                     )
                     .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                     .color(t.muted),
@@ -425,7 +425,7 @@ fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(14.0);
-                        widgets::badge(ui, item.risk.label(), accent, dark_mode);
+                        widgets::badge(ui, text(lang, item.risk.label()), accent, dark_mode);
                     });
                 });
             });
@@ -465,18 +465,18 @@ fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(
-                                RichText::new(&item.name)
+                                RichText::new(text(lang, &item.name))
                                     .font(egui::FontId::new(17.0, theme::display()))
                                     .color(t.ink_strong),
                             );
                             ui.label(
-                                RichText::new(item.category.label())
+                                RichText::new(text(lang, item.category.label()))
                                     .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                                     .color(accent),
                             );
                             ui.add(
                                 egui::Label::new(
-                                    RichText::new(&item.description)
+                                    RichText::new(text(lang, &item.description))
                                         .font(egui::FontId::new(10.5, theme::mono()))
                                         .color(t.faint),
                                 )
@@ -489,16 +489,16 @@ fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
 
                     // Selection Badge
                     let (sel_color, sel_text) = if item.selected {
-                        (t.accent_ink, "[ INCLUDED ]")
+                        (t.accent_ink, text(lang, "[ INCLUDED ]"))
                     } else {
-                        (t.faint, "[ NOT INCLUDED ]")
+                        (t.faint, text(lang, "[ NOT INCLUDED ]"))
                     };
                     widgets::badge(ui, sel_text, sel_color, dark_mode);
 
                     ui.add_space(8.0);
                     ui.add(
                         egui::Label::new(
-                            RichText::new(item.risk.description())
+                            RichText::new(text(lang, item.risk.description()))
                                 .font(egui::FontId::new(11.5, theme::mono()))
                                 .color(t.muted),
                         )
@@ -512,9 +512,12 @@ fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
                         ui.horizontal(|ui| {
                             let is_selected = item.selected;
                             let (label, kind) = if is_selected {
-                                ("INCLUDED", widgets::ButtonKind::Primary)
+                                (text(lang, "INCLUDED"), widgets::ButtonKind::Primary)
                             } else {
-                                ("INCLUDE IN PASS", widgets::ButtonKind::Secondary)
+                                (
+                                    text(lang, "INCLUDE IN PASS"),
+                                    widgets::ButtonKind::Secondary,
+                                )
                             };
                             if widgets::button(
                                 ui,
@@ -536,7 +539,7 @@ fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
 }
 
 /// Matches the Purifier Table (table_view.rs) pixel-for-pixel.
-fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
+fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool, lang: Lang) {
     let t = Tokens::get(dark_mode);
     let full_w = ui.available_width() - 32.0;
 
@@ -546,7 +549,7 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
                 ui.add_space(16.0);
                 ui.label(
                     RichText::new(
-                        "No removable bloatware or unapplied privacy policies detected on this system.",
+                        text(lang, "No removable bloatware or unapplied privacy policies detected on this system."),
                     )
                     .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                     .color(t.muted),
@@ -596,7 +599,7 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
 
         let col_comp = widgets::caps(
             ui,
-            "BLOAT COMPONENT",
+            text(lang, "BLOAT COMPONENT"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -610,7 +613,7 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
 
         let col_scope = widgets::caps(
             ui,
-            "SCOPE & IMPACT",
+            text(lang, "SCOPE & IMPACT"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -624,7 +627,7 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
 
         let col_risk = widgets::caps(
             ui,
-            "RISK TIER",
+            text(lang, "RISK TIER"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -638,7 +641,7 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
 
         let col_stat = widgets::caps(
             ui,
-            "OPT-IN",
+            text(lang, "OPT-IN"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -712,13 +715,13 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
                     .layout(Layout::top_down(Align::Min)),
             );
             name_ui.label(
-                RichText::new(&item.name)
+                RichText::new(text(lang, &item.name))
                     .font(egui::FontId::new(15.0, theme::display()))
                     .color(t.ink_strong),
             );
             name_ui.add(
                 egui::Label::new(
-                    RichText::new(item.category.label())
+                    RichText::new(text(lang, item.category.label()))
                         .font(egui::FontId::new(11.5, egui::FontFamily::Proportional))
                         .color(accent),
                 )
@@ -737,7 +740,7 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
             );
             scope_ui.add(
                 egui::Label::new(
-                    RichText::new(&item.description)
+                    RichText::new(text(lang, &item.description))
                         .font(egui::FontId::new(11.0, theme::mono()))
                         .color(t.muted),
                 )
@@ -754,7 +757,12 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
                     .max_rect(risk_rect)
                     .layout(Layout::left_to_right(Align::Center)),
             );
-            widgets::badge(&mut risk_ui, item.risk.label(), accent, dark_mode);
+            widgets::badge(
+                &mut risk_ui,
+                text(lang, item.risk.label()),
+                accent,
+                dark_mode,
+            );
 
             // Col 4: Opt-in status
             let status_w = 120.0;
@@ -768,9 +776,9 @@ fn render_bloat_table(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
                     .layout(Layout::right_to_left(Align::Center)),
             );
             let (sel_color, sel_text) = if item.selected {
-                (t.accent_ink, "[ INCLUDED ]")
+                (t.accent_ink, text(lang, "[ INCLUDED ]"))
             } else {
-                (t.faint, "[ NOT INCLUDED ]")
+                (t.faint, text(lang, "[ NOT INCLUDED ]"))
             };
             widgets::badge(&mut status_ui, sel_text, sel_color, dark_mode);
         }
@@ -782,6 +790,7 @@ pub fn render_bloat_consent_modal(
     ctx: &egui::Context,
     state: &mut BloatUiState,
     dark_mode: bool,
+    lang: Lang,
 ) -> Option<bool> {
     if !state.consent_requested {
         return None;
@@ -837,14 +846,14 @@ pub fn render_bloat_consent_modal(
 
                     widgets::eyebrow(
                         ui,
-                        "SYSTEM DEBLOAT",
-                        "HIGH-RISK OPERATION CONFIRMATION",
+                        text(lang, "SYSTEM DEBLOAT"),
+                        text(lang, "HIGH-RISK OPERATION CONFIRMATION"),
                         dark_mode,
                     );
 
                     ui.add_space(2.0);
                     ui.label(
-                        RichText::new("Remove Windows bloatware & policies?")
+                        RichText::new(text(lang, "Remove Windows bloatware & policies?"))
                             .font(egui::FontId::new(18.0, theme::display()))
                             .color(t.ink_strong),
                     );
@@ -857,7 +866,7 @@ pub fn render_bloat_consent_modal(
                             ui.set_width(modal_w - 24.0);
                             ui.label(
                                 RichText::new(
-                                    "Removing system components can break Windows Update or features and may not be reversible. Create a restore point before continuing. Use at your own risk.",
+                                    text(lang, "Removing system components can break Windows Update or features and may not be reversible. Create a restore point before continuing. Use at your own risk."),
                                 )
                                 .font(egui::FontId::new(11.5, egui::FontFamily::Proportional))
                                 .color(t.warn),
@@ -877,9 +886,9 @@ pub fn render_bloat_consent_modal(
                         .show(ui, |ui| {
                             ui.set_width(modal_w - 24.0);
                             ui.spacing_mut().item_spacing.y = 6.0;
-                            risk_summary_row(ui, "SAFE", safe_count, t.good, dark_mode);
-                            risk_summary_row(ui, "CAREFUL", careful_count, t.warn, dark_mode);
-                            risk_summary_row(ui, "EXPERT", expert_count, t.bad, dark_mode);
+                            risk_summary_row(ui, text(lang, "SAFE"), safe_count, t.good, dark_mode);
+                            risk_summary_row(ui, text(lang, "CAREFUL"), careful_count, t.warn, dark_mode);
+                            risk_summary_row(ui, text(lang, "EXPERT"), expert_count, t.bad, dark_mode);
                         });
 
                     if !crate::bloat::is_elevated() {
@@ -891,7 +900,7 @@ pub fn render_bloat_consent_modal(
                                 ui.set_width(modal_w - 24.0);
                                 ui.label(
                                     RichText::new(
-                                        "NOT ELEVATED — restore point creation, app de-provisioning, optional features, and machine-wide policies require administrator privileges. Run nullcleaner as administrator to enable them.",
+                                        text(lang, "NOT ELEVATED — restore point creation, app de-provisioning, optional features, and machine-wide policies require administrator privileges. Run nullcleaner as administrator to enable them."),
                                     )
                                     .font(egui::FontId::new(11.5, egui::FontFamily::Proportional))
                                     .color(t.warn),
@@ -902,16 +911,16 @@ pub fn render_bloat_consent_modal(
                     ui.checkbox(
                         &mut state.create_restore,
                         RichText::new(
-                            "Create a Windows restore point before removing (recommended)",
+                            text(lang, "Create a Windows restore point before removing (recommended)"),
                         )
                         .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                         .color(t.ink_strong),
                     );
 
                     let ack_text = if expert_present {
-                        "I understand EXPERT items can affect Windows servicing and may not be reversible."
+                        text(lang, "I understand EXPERT items can affect Windows servicing and may not be reversible.")
                     } else {
-                        "I understand this action modifies system components and I accept the risk."
+                        text(lang, "I understand this action modifies system components and I accept the risk.")
                     };
                     ui.checkbox(
                         &mut state.consent_ack,
@@ -925,7 +934,7 @@ pub fn render_bloat_consent_modal(
                         let btn_w = (modal_w - 12.0) / 2.0;
                         if widgets::button(
                             ui,
-                            "CANCEL",
+                            text(lang, "CANCEL"),
                             widgets::ButtonKind::Secondary,
                             btn_w,
                             dark_mode,
@@ -937,7 +946,7 @@ pub fn render_bloat_consent_modal(
                         ui.add_enabled_ui(state.consent_ack, |ui| {
                             if widgets::button(
                                 ui,
-                                "CONTINUE — I UNDERSTAND",
+                                text(lang, "CONTINUE — I UNDERSTAND"),
                                 widgets::ButtonKind::Primary,
                                 btn_w,
                                 dark_mode,

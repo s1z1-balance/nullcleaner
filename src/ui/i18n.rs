@@ -1,4 +1,6 @@
-//! Lightweight zero-allocation EN/RU UI localization with persistent preference.
+//! ui localization with persistent language preference.
+
+mod catalog;
 
 use std::path::PathBuf;
 
@@ -7,27 +9,44 @@ pub enum Lang {
     #[default]
     En,
     Ru,
+    Uk,
+    De,
 }
 
 impl Lang {
-    pub fn toggle(&mut self) {
-        *self = match self {
-            Self::En => Self::Ru,
-            Self::Ru => Self::En,
-        };
+    pub const ALL: [Self; 4] = [Self::En, Self::Ru, Self::Uk, Self::De];
+
+    pub fn from_code(code: &str) -> Self {
+        Self::ALL
+            .into_iter()
+            .find(|lang| lang.code().eq_ignore_ascii_case(code.trim()))
+            .unwrap_or_default()
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::En => "English",
+            Self::Ru => "Русский",
+            Self::Uk => "Українська",
+            Self::De => "Deutsch",
+        }
     }
 
     pub fn code(self) -> &'static str {
         match self {
             Self::En => "EN",
             Self::Ru => "RU",
+            Self::Uk => "UK",
+            Self::De => "DE",
         }
     }
 
     pub fn tooltip(self) -> &'static str {
         match self {
-            Self::En => "Switch language to Russian (RU)",
-            Self::Ru => "Переключить язык на английский (EN)",
+            Self::En => "Language",
+            Self::Ru => "Язык",
+            Self::Uk => "Мова",
+            Self::De => "Sprache",
         }
     }
 }
@@ -37,7 +56,12 @@ pub fn tr(lang: Lang, en: &'static str, ru: &'static str) -> &'static str {
     match lang {
         Lang::En => en,
         Lang::Ru => ru,
+        Lang::Uk | Lang::De => catalog::text(lang, en),
     }
+}
+
+pub fn text(lang: Lang, key: &str) -> &str {
+    catalog::text(lang, key)
 }
 
 fn lang_pref_path() -> Option<PathBuf> {
@@ -51,7 +75,7 @@ pub fn load_saved_lang() -> Lang {
         return Lang::En;
     };
     match std::fs::read_to_string(path) {
-        Ok(s) if s.trim().eq_ignore_ascii_case("ru") => Lang::Ru,
+        Ok(s) => Lang::from_code(&s),
         _ => Lang::En,
     }
 }
@@ -75,6 +99,11 @@ pub fn target_display_name(
 ) -> (&'static str, &'static str) {
     if lang == Lang::En {
         return (fallback_prefix, fallback_suffix);
+    }
+    if matches!(lang, Lang::Uk | Lang::De) {
+        return catalog::target(lang, id)
+            .map(|(name, _)| (name, ""))
+            .unwrap_or((fallback_prefix, fallback_suffix));
     }
     match id {
         "fs_user_temp" => ("Временные файлы", "пользователя"),
@@ -155,6 +184,11 @@ pub fn target_tagline(lang: Lang, id: &str, fallback: &'static str) -> &'static 
     if lang == Lang::En {
         return fallback;
     }
+    if matches!(lang, Lang::Uk | Lang::De) {
+        return catalog::target(lang, id)
+            .map(|(_, description)| description)
+            .unwrap_or(fallback);
+    }
     match id {
         "fs_user_temp" => "Временные файлы текущего пользователя",
         "fs_win_temp" => "Временный кэш операционной системы",
@@ -212,7 +246,7 @@ pub fn target_tagline(lang: Lang, id: &str, fallback: &'static str) -> &'static 
     }
 }
 
-fn ru_plural(n: u64, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
+fn slavic_plural(n: u64, one: &'static str, few: &'static str, many: &'static str) -> &'static str {
     let mod100 = n % 100;
     if (11..=14).contains(&mod100) {
         return many;
@@ -228,19 +262,38 @@ pub fn localize_metric(lang: Lang, text: &str) -> String {
     if lang == Lang::En {
         return text.to_string();
     }
-    let trimmed = text.trim();
-    if let Some((num_part, unit)) = trimmed.rsplit_once(' ') {
+    let (metric, in_use) = text
+        .trim()
+        .split_once(" (")
+        .and_then(|(metric, suffix)| {
+            suffix
+                .strip_suffix(" in use)")
+                .map(|count| (metric, Some(count)))
+        })
+        .unwrap_or((text.trim(), None));
+    if let Some((num_part, unit)) = metric.rsplit_once(' ') {
         let digits: String = num_part.chars().filter(|c| c.is_ascii_digit()).collect();
         if let Ok(n) = digits.parse::<u64>() {
-            match unit.to_ascii_lowercase().as_str() {
-                "key" | "keys" => {
-                    return format!("{num_part} {}", ru_plural(n, "ключ", "ключа", "ключей"));
+            let word = match (lang, unit.to_ascii_lowercase().as_str()) {
+                (Lang::Ru, "key" | "keys") => slavic_plural(n, "ключ", "ключа", "ключей"),
+                (Lang::Ru, "file" | "files") => slavic_plural(n, "файл", "файла", "файлов"),
+                (Lang::Uk, "key" | "keys") => slavic_plural(n, "ключ", "ключі", "ключів"),
+                (Lang::Uk, "file" | "files") => slavic_plural(n, "файл", "файли", "файлів"),
+                (Lang::De, "key" | "keys") => "Schlüssel",
+                (Lang::De, "file" | "files") => {
+                    if n == 1 {
+                        "Datei"
+                    } else {
+                        "Dateien"
+                    }
                 }
-                "file" | "files" => {
-                    return format!("{num_part} {}", ru_plural(n, "файл", "файла", "файлов"));
-                }
-                _ => {}
+                _ => return text.to_string(),
+            };
+            let mut result = format!("{num_part} {word}");
+            if let Some(count) = in_use {
+                result.push_str(&format!(" ({count} {})", tr(lang, "in use", "занято")));
             }
+            return result;
         }
     }
     text.to_string()

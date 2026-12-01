@@ -6,7 +6,7 @@ use crate::uninstaller::{
 };
 
 use super::header::ViewMode;
-use super::i18n::{Lang, tr};
+use super::i18n::{Lang, text, tr};
 use super::theme::{self, Tokens};
 use super::widgets::{self, FilterOption};
 
@@ -285,7 +285,7 @@ pub fn render_uninstaller_view(
 
                 if widgets::button(
                     ui,
-                    state.sort_order.label(),
+                    text(lang, state.sort_order.label()),
                     widgets::ButtonKind::Secondary,
                     118.0,
                     dark_mode,
@@ -319,6 +319,7 @@ pub fn render_uninstaller_view(
         state.active_progress.as_ref(),
         state.last_report.as_ref(),
         dark_mode,
+        lang,
     );
 
     // 3. Filter and Sort Application List
@@ -339,7 +340,9 @@ pub fn render_uninstaller_view(
                 || app.display_name.to_lowercase().contains(&q)
                 || app.publisher.to_lowercase().contains(&q)
                 || app.display_version.to_lowercase().contains(&q)
-                || app.installer_kind.label().to_lowercase().contains(&q);
+                || text(lang, app.installer_kind.label())
+                    .to_lowercase()
+                    .contains(&q);
             matches_cat && matches_q
         })
         .cloned()
@@ -397,12 +400,15 @@ pub fn render_uninstaller_view(
                 widgets::eyebrow(
                     ui,
                     "03",
-                    "INSTALLED APPLICATIONS & COMPLETE REMNANT UNINSTALLER",
+                    text(
+                        lang,
+                        "INSTALLED APPLICATIONS & COMPLETE REMNANT UNINSTALLER",
+                    ),
                     dark_mode,
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.add_space(16.0);
-                    let cnt_str = format!("{} APPLICATIONS", filtered.len());
+                    let cnt_str = format!("{} {}", filtered.len(), text(lang, "APPLICATIONS"));
                     widgets::hud(ui, &cnt_str, t.faint);
                 });
             });
@@ -417,6 +423,7 @@ pub fn render_uninstaller_view(
                     active_app_id.as_deref(),
                     active_frac,
                     dark_mode,
+                    lang,
                 ),
                 ViewMode::Grid => render_apps_grid(
                     ui,
@@ -425,6 +432,7 @@ pub fn render_uninstaller_view(
                     active_app_id.as_deref(),
                     active_frac,
                     dark_mode,
+                    lang,
                 ),
             };
             if let Some(app) = picked {
@@ -449,6 +457,7 @@ fn render_uninstaller_metrics_strip(
     active_progress: Option<&UninstallProgress>,
     last_report: Option<&UninstallReport>,
     dark_mode: bool,
+    lang: Lang,
 ) {
     let t = Tokens::get(dark_mode);
     let strip_h = 74.0;
@@ -465,7 +474,7 @@ fn render_uninstaller_metrics_strip(
             ui.add_space(18.0);
             ui.vertical(|ui| {
                 ui.add_space(14.0);
-                widgets::hud(ui, "INSTALLED FOOTPRINT", t.faint);
+                widgets::hud(ui, text(lang, "INSTALLED FOOTPRINT"), t.faint);
                 ui.add_space(2.0);
                 ui.label(
                     RichText::new(format_bytes(total_footprint))
@@ -480,10 +489,10 @@ fn render_uninstaller_metrics_strip(
 
             ui.vertical(|ui| {
                 ui.add_space(14.0);
-                widgets::hud(ui, "DETECTED PACKAGES", t.faint);
+                widgets::hud(ui, text(lang, "DETECTED PACKAGES"), t.faint);
                 ui.add_space(4.0);
                 let breakdown =
-                    format!("{total_count} TOTAL  ·  {win32_count} WIN32  ·  {store_count} STORE");
+                    format!("{total_count} {}  ·  {win32_count} Win32  ·  {store_count} Store", text(lang, "TOTAL"));
                 widgets::hud(ui, &breakdown, t.ink);
             });
 
@@ -501,14 +510,14 @@ fn render_uninstaller_metrics_strip(
                             format!(
                                 "{:.0}%  ·  {} ({})",
                                 prog.fraction * 100.0,
-                                prog.phase.step_label(),
+                                text(lang, &prog.phase.step_label()).to_owned(),
                                 prog.app_name.to_uppercase()
                             ),
                         )
                     } else {
                         (
                             0.15,
-                            "15%  ·  EXECUTING COMPLETE UNINSTALLATION...".to_string(),
+                            text(lang, "15%  ·  EXECUTING COMPLETE UNINSTALLATION...").to_string(),
                         )
                     };
                     widgets::hud(ui, &step_str, t.warn);
@@ -528,7 +537,7 @@ fn render_uninstaller_metrics_strip(
                 } else if is_scanning {
                     widgets::hud(
                         ui,
-                        "SCANNING  ·  ENUMERATING HKLM / WOW6432NODE / HKCU / APPX REPOSITORIES...",
+                        text(lang, "SCANNING  ·  ENUMERATING HKLM / WOW6432NODE / HKCU / APPX REPOSITORIES..."),
                         t.warn,
                     );
                     ui.add_space(6.0);
@@ -544,11 +553,11 @@ fn render_uninstaller_metrics_strip(
                     ui.add_space(6.0);
                     draw_progress_bar(ui, remaining_w, 8.0, 1.0, t.good, dark_mode);
                 } else {
-                    widgets::hud(ui, "SUBSYSTEM TELEMETRY", t.faint);
+                    widgets::hud(ui, text(lang, "SUBSYSTEM TELEMETRY"), t.faint);
                     ui.add_space(4.0);
                     widgets::hud(
                         ui,
-                        "READY FOR COMPLETE UNINSTALL (NATIVE UNINSTALLER + DEEP REMNANT SCAN)",
+                        text(lang, "READY FOR COMPLETE UNINSTALL (NATIVE UNINSTALLER + DEEP REMNANT SCAN)"),
                         t.muted,
                     );
                 }
@@ -570,6 +579,7 @@ fn render_apps_table(
     active_app_id: Option<&str>,
     active_frac: f32,
     dark_mode: bool,
+    lang: Lang,
 ) -> Option<InstalledApp> {
     let t = Tokens::get(dark_mode);
     let full_w = ui.available_width() - 32.0;
@@ -615,10 +625,10 @@ fn render_apps_table(
             .hline(table_rect.x_range(), header_rect.bottom(), t.hairline());
 
         for (x_off, title, color) in [
-            (x1, "APPLICATION & PUBLISHER", t.ink_strong),
-            (x2, "SOURCE & INSTALLER", t.faint),
-            (x3, "INSTALLED", t.faint),
-            (x4, "FOOTPRINT", t.faint),
+            (x1, text(lang, "APPLICATION & PUBLISHER"), t.ink_strong),
+            (x2, text(lang, "SOURCE & INSTALLER"), t.faint),
+            (x3, text(lang, "INSTALLED"), t.faint),
+            (x4, text(lang, "FOOTPRINT"), t.faint),
         ] {
             let g = widgets::caps(
                 ui,
@@ -637,7 +647,7 @@ fn render_apps_table(
 
         let col_act = widgets::caps(
             ui,
-            "COMPLETE REMOVAL",
+            text(lang, "COMPLETE REMOVAL"),
             theme::HUD_SIZE,
             theme::mono(),
             theme::HUD_SPACING,
@@ -721,13 +731,13 @@ fn render_apps_table(
             );
             widgets::badge(
                 &mut col2_ui,
-                app.source.badge_label(),
+                text(lang, app.source.badge_label()),
                 badge_color,
                 dark_mode,
             );
             col2_ui.add(
                 egui::Label::new(
-                    RichText::new(app.installer_kind.label())
+                    RichText::new(text(lang, app.installer_kind.label()))
                         .font(egui::FontId::new(10.0, egui::FontFamily::Proportional))
                         .color(t.faint),
                 )
@@ -784,13 +794,13 @@ fn render_apps_table(
                     .layout(Layout::top_down(Align::Min)),
             );
             if is_this_uninstalling {
-                let pct_str = format!("UNINSTALLING {:.0}%", active_frac * 100.0);
+                let pct_str = format!("{} {:.0}%", text(lang, "UNINSTALLING"), active_frac * 100.0);
                 widgets::hud(&mut btn_ui, &pct_str, t.warn);
                 btn_ui.add_space(4.0);
                 draw_progress_bar(&mut btn_ui, btn_w, 8.0, active_frac, t.warn, dark_mode);
             } else if widgets::button(
                 &mut btn_ui,
-                "UNINSTALL",
+                text(lang, "UNINSTALL"),
                 widgets::ButtonKind::Primary,
                 btn_w,
                 dark_mode,
@@ -812,6 +822,7 @@ fn render_apps_grid(
     active_app_id: Option<&str>,
     active_frac: f32,
     dark_mode: bool,
+    lang: Lang,
 ) -> Option<InstalledApp> {
     let t = Tokens::get(dark_mode);
     let full_w = ui.available_width() - 32.0;
@@ -873,7 +884,12 @@ fn render_apps_grid(
                 ui.horizontal(|ui| {
                     ui.add_space(14.0);
                     let badge_color = source_color(app.source);
-                    widgets::badge(ui, app.source.badge_label(), badge_color, dark_mode);
+                    widgets::badge(
+                        ui,
+                        text(lang, app.source.badge_label()),
+                        badge_color,
+                        dark_mode,
+                    );
 
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.add_space(14.0);
@@ -970,7 +986,7 @@ fn render_apps_grid(
                     let ver_line = format!(
                         "v{}  ·  {}  ·  {}",
                         app.display_version,
-                        app.installer_kind.label(),
+                        text(lang, app.installer_kind.label()),
                         app.install_date
                     );
                     ui.add(
@@ -988,13 +1004,17 @@ fn render_apps_grid(
                             let w = ui.available_width();
                             draw_progress_bar(ui, w, 8.0, active_frac, t.warn, dark_mode);
                             ui.add_space(4.0);
-                            let pct = format!("UNINSTALLING {:.0}%...", active_frac * 100.0);
+                            let pct = format!(
+                                "{} {:.0}%…",
+                                text(lang, "UNINSTALLING"),
+                                active_frac * 100.0
+                            );
                             widgets::hud(ui, &pct, t.warn);
                         } else {
                             let btn_w = ui.available_width();
                             if widgets::button(
                                 ui,
-                                "COMPLETE UNINSTALL",
+                                text(lang, "COMPLETE UNINSTALL"),
                                 widgets::ButtonKind::Primary,
                                 btn_w,
                                 dark_mode,
@@ -1023,6 +1043,7 @@ pub fn render_uninstall_modal(
     state: &mut UninstallerUiState,
     secure_wipe: bool,
     dark_mode: bool,
+    lang: Lang,
 ) -> Option<(InstalledApp, UninstallOptions)> {
     let app = state.modal_app.clone()?;
     let t = Tokens::get(dark_mode);
@@ -1062,8 +1083,8 @@ pub fn render_uninstall_modal(
 
                     widgets::eyebrow(
                         ui,
-                        "COMPLETE UNINSTALLATION",
-                        "NATIVE UNINSTALLER + DEEP REMNANT EXPUNGER",
+                        text(lang, "COMPLETE UNINSTALLATION"),
+                        text(lang, "NATIVE UNINSTALLER + DEEP REMNANT EXPUNGER"),
                         dark_mode,
                     );
 
@@ -1077,8 +1098,8 @@ pub fn render_uninstall_modal(
                         "{}  ·  v{}  ·  {}  ·  {}",
                         app.publisher,
                         app.display_version,
-                        app.source.badge_label(),
-                        app.installer_kind.label()
+                        text(lang, app.source.badge_label()),
+                        text(lang, app.installer_kind.label())
                     );
                     ui.label(
                         RichText::new(meta)
@@ -1093,15 +1114,15 @@ pub fn render_uninstall_modal(
                                 if let Some(prog) = &state.active_progress {
                                     (
                                         prog.fraction,
-                                        prog.phase.step_label(),
+                                        text(lang, &prog.phase.step_label()).to_owned(),
                                         prog.detail.clone(),
                                         t.warn,
                                     )
                                 } else {
                                     (
                                         0.10,
-                                        "STEP 1/4 · INITIALIZING UNINSTALLER".to_string(),
-                                        "Launching uninstallation worker...".to_string(),
+                                        text(lang, "STEP 1/4 · INITIALIZING UNINSTALLER").to_string(),
+                                        text(lang, "Launching uninstallation worker...").to_string(),
                                         t.warn,
                                     )
                                 }
@@ -1119,15 +1140,15 @@ pub fn render_uninstall_modal(
                                 };
                                 (
                                     1.0,
-                                    "COMPLETE · APPLICATION & REMNANTS EXPUNGED".to_string(),
+                                    text(lang, "COMPLETE · APPLICATION & REMNANTS EXPUNGED").to_string(),
                                     summary,
                                     if ok { t.good } else { t.warn },
                                 )
                             } else {
                                 (
                                     1.0,
-                                    "COMPLETE".to_string(),
-                                    "Uninstallation finished.".to_string(),
+                                    text(lang, "COMPLETE").to_string(),
+                                    text(lang, "Uninstallation finished.").to_string(),
                                     t.good,
                                 )
                             };
@@ -1159,7 +1180,7 @@ pub fn render_uninstall_modal(
                         );
 
                         ui.add_space(8.0);
-                        widgets::hud(ui, "LIVE UNINSTALLATION TELEMETRY LOG", t.faint);
+                        widgets::hud(ui, text(lang, "LIVE UNINSTALLATION TELEMETRY LOG"), t.faint);
                         egui::Frame::new()
                             .fill(t.sunken)
                             .stroke(t.hairline())
@@ -1190,12 +1211,12 @@ pub fn render_uninstall_modal(
                         if state.is_uninstalling {
                             widgets::hud(
                                 ui,
-                                "PLEASE WAIT — UNINSTALLER & REMNANT SCANNER IN PROGRESS...",
+                                text(lang, "PLEASE WAIT — UNINSTALLER & REMNANT SCANNER IN PROGRESS..."),
                                 t.warn,
                             );
                         } else if widgets::button(
                             ui,
-                            "DONE / CLOSE",
+                            text(lang, "DONE / CLOSE"),
                             widgets::ButtonKind::Primary,
                             modal_w,
                             dark_mode,
@@ -1212,7 +1233,7 @@ pub fn render_uninstall_modal(
                             .inner_margin(egui::Margin::same(10))
                             .show(ui, |ui| {
                                 ui.set_width(modal_w - 20.0);
-                                widgets::hud(ui, "UNINSTALL COMMAND STRING", t.faint);
+                                widgets::hud(ui, text(lang, "UNINSTALL COMMAND STRING"), t.faint);
                                 ui.add(
                                     egui::Label::new(
                                         RichText::new(&app.uninstall_string)
@@ -1224,17 +1245,17 @@ pub fn render_uninstall_modal(
                             });
 
                         ui.add_space(6.0);
-                        widgets::hud(ui, "REMOVAL PIPELINE OPTIONS", t.faint);
+                        widgets::hud(ui, text(lang, "REMOVAL PIPELINE OPTIONS"), t.faint);
                         ui.checkbox(
                             &mut state.modal_options.run_native_uninstaller,
-                            RichText::new("1. Execute official application uninstaller first")
+                            RichText::new(text(lang, "1. Execute official application uninstaller first"))
                                 .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                                 .color(t.ink_strong),
                         );
                         ui.checkbox(
                             &mut state.modal_options.prefer_silent,
                             RichText::new(
-                                "   Prefer silent/unattended flags (/qn, /VERYSILENT, /S) when supported",
+                                text(lang, "   Prefer silent/unattended flags (/qn, /VERYSILENT, /S) when supported"),
                             )
                             .font(egui::FontId::new(11.5, egui::FontFamily::Proportional))
                             .color(t.muted),
@@ -1242,7 +1263,7 @@ pub fn render_uninstall_modal(
                         ui.checkbox(
                             &mut state.modal_options.purge_remnants,
                             RichText::new(
-                                "2. Deep-scan & purge leftover AppData folders, shortcuts, and registry keys",
+                                text(lang, "2. Deep-scan & purge leftover AppData folders, shortcuts, and registry keys"),
                             )
                             .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                             .color(t.ink_strong),
@@ -1267,7 +1288,7 @@ pub fn render_uninstall_modal(
                                         if state.modal_remnants.is_empty() {
                                             ui.label(
                                                 RichText::new(
-                                                    "No pre-existing remnant paths detected outside native uninstaller.",
+                                                    text(lang, "No pre-existing remnant paths detected outside native uninstaller."),
                                                 )
                                                 .font(egui::FontId::new(11.0, theme::mono()))
                                                 .color(t.muted),
@@ -1277,7 +1298,7 @@ pub fn render_uninstall_modal(
                                                 ui.horizontal(|ui| {
                                                     widgets::badge(
                                                         ui,
-                                                        rem.kind.label(),
+                                                        text(lang, rem.kind.label()),
                                                         t.accent_ink,
                                                         dark_mode,
                                                     );
@@ -1303,7 +1324,7 @@ pub fn render_uninstall_modal(
                             let btn_w = (modal_w - 12.0) / 2.0;
                             if widgets::button(
                                 ui,
-                                "CANCEL",
+                                text(lang, "CANCEL"),
                                 widgets::ButtonKind::Secondary,
                                 btn_w,
                                 dark_mode,
@@ -1314,7 +1335,7 @@ pub fn render_uninstall_modal(
                             }
                             if widgets::button(
                                 ui,
-                                "COMPLETE UNINSTALL",
+                                text(lang, "COMPLETE UNINSTALL"),
                                 widgets::ButtonKind::Primary,
                                 btn_w,
                                 dark_mode,

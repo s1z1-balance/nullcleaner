@@ -60,11 +60,7 @@ pub fn render_header(
                     action = HeaderAction::Refresh;
                 }
 
-                // Language switcher: EN / RU
-                if widgets::lang_toggle_button(ui, h, *lang, *dark_mode).clicked() {
-                    lang.toggle();
-                    super::i18n::save_lang(*lang);
-                }
+                widgets::language_menu(ui, h, lang, *dark_mode);
 
                 widgets::rule(ui, h, *dark_mode);
                 ui.add_space(8.0);

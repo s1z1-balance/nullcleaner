@@ -1,4 +1,4 @@
-use super::i18n::{Lang, tr};
+use super::i18n::{Lang, text, tr};
 use super::theme::Tokens;
 use super::widgets;
 use egui::{CornerRadius, Sense, StrokeKind, Ui, vec2};
@@ -54,7 +54,7 @@ pub fn render_logs_view(
         "INFO",
         tr(lang, "SESSION", "СЕССИЯ"),
         tr(lang, "CURRENT STATUS", "ТЕКУЩИЙ СТАТУС"),
-        status_text,
+        text(lang, status_text),
     )];
     records.extend(entries.iter().cloned());
 
