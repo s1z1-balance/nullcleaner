@@ -410,7 +410,8 @@ fn uninstaller_detects_and_purges_windows_service_remnants() {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let _ = hkcu.delete_subkey_all(&prefix);
 
-    let install_dir = std::env::temp_dir().join(format!("open-cleaner-svc-app-{}", std::process::id()));
+    let install_dir =
+        std::env::temp_dir().join(format!("open-cleaner-svc-app-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&install_dir);
     std::fs::create_dir_all(&install_dir).expect("create fake install dir");
 
@@ -444,7 +445,9 @@ fn uninstaller_detects_and_purges_windows_service_remnants() {
 
     let remnants = scan_app_remnants_with_prefix(&app, &prefix);
     assert!(
-        remnants.iter().any(|r| r.kind == RemnantKind::WindowsService),
+        remnants
+            .iter()
+            .any(|r| r.kind == RemnantKind::WindowsService),
         "Expected WindowsService remnant to be detected"
     );
 

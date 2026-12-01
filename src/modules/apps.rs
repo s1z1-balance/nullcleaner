@@ -54,7 +54,8 @@ where
         }
         n => {
             let worker_count = n.min(4);
-            let slots: Vec<Mutex<Option<F>>> = tasks.into_iter().map(|t| Mutex::new(Some(t))).collect();
+            let slots: Vec<Mutex<Option<F>>> =
+                tasks.into_iter().map(|t| Mutex::new(Some(t))).collect();
             let next_idx = AtomicUsize::new(0);
             let skip_details = report.skip_details;
             let mod_name = report.module_name.clone();
@@ -405,12 +406,7 @@ impl AppCacheCleaner {
                 if is_plain_dir(&entry) {
                     let ebwebview = entry.path().join("EBWebView");
                     tasks.push(Box::new(move |r| {
-                        Self::clean_chromium_cache_tree(
-                            &ebwebview,
-                            mode,
-                            r,
-                            "Zoom WebView2 Cache",
-                        );
+                        Self::clean_chromium_cache_tree(&ebwebview, mode, r, "Zoom WebView2 Cache");
                     }));
                 }
             }
@@ -725,14 +721,20 @@ impl CleanerModule for AppCacheCleaner {
 
         let targets = [
             ("app_steam_cache", "Steam Client HTML, HTTP Cache & Logs"),
-            ("app_epic_games_cache", "Epic Games Launcher Webcache & Logs"),
+            (
+                "app_epic_games_cache",
+                "Epic Games Launcher Webcache & Logs",
+            ),
             ("app_zoom_cache", "Zoom Diagnostic Logs & WebView2 Cache"),
             (
                 "app_onedrive_office_logs",
                 "OneDrive & Office Telemetry / WebService Cache",
             ),
             ("app_discord_cache", "Discord Desktop Client Cache"),
-            ("app_teams_slack_cache", "Microsoft Teams & Slack Client Cache"),
+            (
+                "app_teams_slack_cache",
+                "Microsoft Teams & Slack Client Cache",
+            ),
             ("app_spotify_cache", "Spotify Audio Stream & Browser Cache"),
             (
                 "app_windows_widgets_store",

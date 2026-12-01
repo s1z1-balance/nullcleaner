@@ -82,7 +82,8 @@ fn render_view_switch(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: bool) {
 
     let (rect, resp) = ui.allocate_exact_size(vec2(total_w, h), egui::Sense::click());
     let grid_rect = Rect::from_min_size(rect.min, vec2(seg_w, h));
-    let table_rect = Rect::from_min_size(egui::pos2(rect.min.x + seg_w, rect.min.y), vec2(seg_w, h));
+    let table_rect =
+        Rect::from_min_size(egui::pos2(rect.min.x + seg_w, rect.min.y), vec2(seg_w, h));
 
     let p = ui.painter();
     p.rect(
@@ -95,7 +96,9 @@ fn render_view_switch(ui: &mut Ui, view_mode: &mut ViewMode, dark_mode: bool) {
 
     let is_grid = *view_mode == ViewMode::Grid;
     let is_table = *view_mode == ViewMode::Table;
-    let position = ui.ctx().animate_bool_with_time(resp.id.with("selection"), is_table, 0.18);
+    let position = ui
+        .ctx()
+        .animate_bool_with_time(resp.id.with("selection"), is_table, 0.18);
     let selection = grid_rect.translate(vec2(seg_w * position, 0.0)).shrink(2.0);
     p.rect_filled(selection, egui::CornerRadius::same(4), t.invert_bg);
 

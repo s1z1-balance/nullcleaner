@@ -560,7 +560,9 @@ impl FileSystemCleaner {
             )
             .is_err()
         {
-            return Err("requires administrator privileges for WinSxS component cleanup".to_string());
+            return Err(
+                "requires administrator privileges for WinSxS component cleanup".to_string(),
+            );
         }
 
         let out = std::process::Command::new("dism.exe")

@@ -909,7 +909,10 @@ fn render_apps_grid(
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(&app.display_name)
-                                        .font(egui::FontId::new(14.0, egui::FontFamily::Proportional))
+                                        .font(egui::FontId::new(
+                                            14.0,
+                                            egui::FontFamily::Proportional,
+                                        ))
                                         .color(t.ink_strong),
                                 )
                                 .truncate(),
@@ -919,7 +922,10 @@ fn render_apps_grid(
                             ui.add(
                                 egui::Label::new(
                                     RichText::new(&app.publisher)
-                                        .font(egui::FontId::new(11.5, egui::FontFamily::Proportional))
+                                        .font(egui::FontId::new(
+                                            11.5,
+                                            egui::FontFamily::Proportional,
+                                        ))
                                         .color(t.muted),
                                 )
                                 .truncate(),

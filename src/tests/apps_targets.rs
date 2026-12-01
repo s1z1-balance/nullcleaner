@@ -82,7 +82,10 @@ fn apps_parallel_shards_and_summary_mode_preserve_exact_counts() {
     let summary = execute_target_summary("app_spotify_cache", CleanMode::DryRun);
     assert_eq!(summary.items_scanned, 5);
     assert_eq!(summary.bytes_reclaimed, 5 * 256);
-    assert!(summary.details.is_empty(), "summary_only must not allocate details");
+    assert!(
+        summary.details.is_empty(),
+        "summary_only must not allocate details"
+    );
 
     let cleaner = AppCacheCleaner::new();
     let dry = cleaner.execute(CleanMode::DryRun);

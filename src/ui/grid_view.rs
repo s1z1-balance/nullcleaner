@@ -39,7 +39,8 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
             if !ui.is_rect_visible(card_rect) {
                 continue;
             }
-            let card_resp = ui.interact(card_rect, ui.id().with(("targetcard", idx)), Sense::hover());
+            let card_resp =
+                ui.interact(card_rect, ui.id().with(("targetcard", idx)), Sense::hover());
             let is_hovered = card_resp.hovered();
 
             let fill = if is_hovered { t.sunken } else { t.bg };
@@ -111,11 +112,18 @@ pub fn render_grid(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool) 
                         ui.add_space(60.0);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
-                            ui.add(egui::Label::new(
-                                RichText::new(format!("{} {}", item.name_prefix.trim(), item.name_suffix.trim()))
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(format!(
+                                        "{} {}",
+                                        item.name_prefix.trim(),
+                                        item.name_suffix.trim()
+                                    ))
                                     .font(egui::FontId::new(17.0, theme::display()))
                                     .color(t.ink_strong),
-                            ).truncate());
+                                )
+                                .truncate(),
+                            );
                             let tag = RichText::new(item.tagline)
                                 .font(egui::FontId::new(12.0, egui::FontFamily::Proportional))
                                 .color(t.muted);

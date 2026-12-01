@@ -117,7 +117,10 @@ impl SystemCleanerApp {
         ScrollArea::vertical()
             .auto_shrink([false; 2])
             .show_viewport(ui, |ui, viewport| {
-                let visible = egui::Rect::from_min_size(ui.min_rect().min + viewport.min.to_vec2(), viewport.size());
+                let visible = egui::Rect::from_min_size(
+                    ui.min_rect().min + viewport.min.to_vec2(),
+                    viewport.size(),
+                );
                 ui.set_clip_rect(ui.clip_rect().intersect(visible));
                 ui.add_space(12.0);
 
@@ -214,7 +217,10 @@ impl SystemCleanerApp {
         ScrollArea::vertical()
             .auto_shrink([false; 2])
             .show_viewport(ui, |ui, viewport| {
-                let visible = egui::Rect::from_min_size(ui.min_rect().min + viewport.min.to_vec2(), viewport.size());
+                let visible = egui::Rect::from_min_size(
+                    ui.min_rect().min + viewport.min.to_vec2(),
+                    viewport.size(),
+                );
                 ui.set_clip_rect(ui.clip_rect().intersect(visible));
                 ui.add_space(12.0);
 
@@ -262,4 +268,3 @@ impl SystemCleanerApp {
         actions
     }
 }
-

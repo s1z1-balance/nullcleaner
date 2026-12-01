@@ -32,8 +32,12 @@ fn saved_window_size() -> Option<[f32; 2]> {
         .or_else(|_| std::fs::read(old_dir.join("window-size.json")).map(|data| (data, true)))
         .ok()?;
     let size: [f32; 2] = serde_json::from_slice(&data).ok()?;
-    (size[0].is_finite() && size[1].is_finite() && size[0] >= 960.0 && size[1] >= 600.0)
-        .then_some([(size[0] + if widen { 100.0 } else { 0.0 }).max(1060.0), size[1]])
+    (size[0].is_finite() && size[1].is_finite() && size[0] >= 960.0 && size[1] >= 600.0).then_some(
+        [
+            (size[0] + if widen { 100.0 } else { 0.0 }).max(1060.0),
+            size[1],
+        ],
+    )
 }
 
 pub fn launch_gui() {
@@ -43,7 +47,10 @@ pub fn launch_gui() {
             .with_min_inner_size([1060.0, 600.0])
             .with_decorations(false) // Frameless window: custom 48px header acts as title bar
             .with_transparent(false)
-            .with_icon(eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png")).expect("valid application icon"))
+            .with_icon(
+                eframe::icon_data::from_png_bytes(include_bytes!("../../assets/icon.png"))
+                    .expect("valid application icon"),
+            )
             .with_title("nullcleaner"),
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             present_mode: eframe::wgpu::PresentMode::AutoNoVsync,

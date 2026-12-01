@@ -51,11 +51,9 @@ pub fn list_startup_items(reg_prefix: &str) -> Vec<StartupEntry> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
 
-    let hkcu_approved = read_approved_map(&hkcu, &scoped_path(reg_prefix, STARTUP_APPROVED_RUN_REL));
-    for (rel, label) in [
-        (RUN_REL, "HKCU\\Run"),
-        (RUN_ONCE_REL, "HKCU\\RunOnce"),
-    ] {
+    let hkcu_approved =
+        read_approved_map(&hkcu, &scoped_path(reg_prefix, STARTUP_APPROVED_RUN_REL));
+    for (rel, label) in [(RUN_REL, "HKCU\\Run"), (RUN_ONCE_REL, "HKCU\\RunOnce")] {
         if let Ok(key) = hkcu.open_subkey_with_flags(scoped_path(reg_prefix, rel), KEY_READ) {
             for (name, val) in key.enum_values().filter_map(|v| v.ok()) {
                 let enabled = hkcu_approved
@@ -114,7 +112,11 @@ pub fn list_startup_items(reg_prefix: &str) -> Vec<StartupEntry> {
 }
 
 /// Safely enables or disables a startup `Run` entry via Windows' native `StartupApproved\Run` key.
-pub fn set_startup_enabled(reg_prefix: &str, entry_name: &str, enabled: bool) -> Result<(), String> {
+pub fn set_startup_enabled(
+    reg_prefix: &str,
+    entry_name: &str,
+    enabled: bool,
+) -> Result<(), String> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     let path = scoped_path(reg_prefix, STARTUP_APPROVED_RUN_REL);
     let (key, _) = hkcu

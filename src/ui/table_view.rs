@@ -202,11 +202,18 @@ pub fn render_table(ui: &mut Ui, items: &mut [&mut TargetItem], dark_mode: bool)
                     .max_rect(name_rect)
                     .layout(Layout::top_down(Align::Min)),
             );
-            name_ui.add(egui::Label::new(
-                RichText::new(format!("{} {}", item.name_prefix.trim(), item.name_suffix.trim()))
+            name_ui.add(
+                egui::Label::new(
+                    RichText::new(format!(
+                        "{} {}",
+                        item.name_prefix.trim(),
+                        item.name_suffix.trim()
+                    ))
                     .font(egui::FontId::new(15.0, theme::display()))
                     .color(t.ink_strong),
-            ).truncate());
+                )
+                .truncate(),
+            );
             name_ui.add(
                 egui::Label::new(
                     RichText::new(item.tagline)

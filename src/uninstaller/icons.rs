@@ -1,5 +1,5 @@
-use std::path::{Path, PathBuf};
 use egui::ColorImage;
+use std::path::{Path, PathBuf};
 
 use super::model::InstalledApp;
 
@@ -17,7 +17,11 @@ pub fn app_monogram(name: &str) -> String {
     if words.len() >= 2 {
         let first = words[0].chars().next().unwrap_or('A');
         let second = words[1].chars().next().unwrap_or('P');
-        format!("{}{}", first.to_ascii_uppercase(), second.to_ascii_uppercase())
+        format!(
+            "{}{}",
+            first.to_ascii_uppercase(),
+            second.to_ascii_uppercase()
+        )
     } else {
         let mut chars = clean.chars().filter(|c| c.is_alphanumeric());
         let first = chars.next().unwrap_or('A').to_ascii_uppercase();
@@ -49,7 +53,11 @@ pub fn resolve_icon_path(app: &InstalledApp) -> Option<(PathBuf, i32)> {
                 for entry in entries.flatten() {
                     let path = entry.path();
                     if path.is_file() {
-                        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+                        let ext = path
+                            .extension()
+                            .and_then(|e| e.to_str())
+                            .unwrap_or("")
+                            .to_lowercase();
                         if ext == "ico" || ext == "exe" {
                             return Some((path, 0));
                         }
@@ -251,8 +259,12 @@ pub fn extract_app_icon(path: &Path, icon_index: i32) -> Option<ColorImage> {
 
         let hdc = GetDC(std::ptr::null_mut());
         if hdc.is_null() {
-            if !info.hbmColor.is_null() { DeleteObject(info.hbmColor); }
-            if !info.hbmMask.is_null() { DeleteObject(info.hbmMask); }
+            if !info.hbmColor.is_null() {
+                DeleteObject(info.hbmColor);
+            }
+            if !info.hbmMask.is_null() {
+                DeleteObject(info.hbmMask);
+            }
             DestroyIcon(hicon);
             return None;
         }
@@ -264,13 +276,21 @@ pub fn extract_app_icon(path: &Path, icon_index: i32) -> Option<ColorImage> {
         };
 
         let mut bmp: BITMAP = std::mem::zeroed();
-        GetObjectW(target_bitmap, size_of::<BITMAP>() as i32, &mut bmp as *mut _ as *mut c_void);
+        GetObjectW(
+            target_bitmap,
+            size_of::<BITMAP>() as i32,
+            &mut bmp as *mut _ as *mut c_void,
+        );
 
         let width = bmp.bmWidth as usize;
         let height = bmp.bmHeight.abs() as usize;
         if width == 0 || height == 0 || width > 256 || height > 256 {
-            if !info.hbmColor.is_null() { DeleteObject(info.hbmColor); }
-            if !info.hbmMask.is_null() { DeleteObject(info.hbmMask); }
+            if !info.hbmColor.is_null() {
+                DeleteObject(info.hbmColor);
+            }
+            if !info.hbmMask.is_null() {
+                DeleteObject(info.hbmMask);
+            }
             ReleaseDC(std::ptr::null_mut(), hdc);
             DestroyIcon(hicon);
             return None;
@@ -295,8 +315,12 @@ pub fn extract_app_icon(path: &Path, icon_index: i32) -> Option<ColorImage> {
             DIB_RGB_COLORS,
         );
 
-        if !info.hbmColor.is_null() { DeleteObject(info.hbmColor); }
-        if !info.hbmMask.is_null() { DeleteObject(info.hbmMask); }
+        if !info.hbmColor.is_null() {
+            DeleteObject(info.hbmColor);
+        }
+        if !info.hbmMask.is_null() {
+            DeleteObject(info.hbmMask);
+        }
         ReleaseDC(std::ptr::null_mut(), hdc);
         DestroyIcon(hicon);
 
@@ -338,7 +362,10 @@ pub fn extract_app_icon(path: &Path, icon_index: i32) -> Option<ColorImage> {
             ));
         }
 
-        Some(ColorImage::from_rgba_unmultiplied([width, height], &bgra_buf))
+        Some(ColorImage::from_rgba_unmultiplied(
+            [width, height],
+            &bgra_buf,
+        ))
     }
 }
 

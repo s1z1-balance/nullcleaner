@@ -327,7 +327,8 @@ fn render_bloat_grid(ui: &mut Ui, state: &mut BloatUiState, dark_mode: bool) {
             if !ui.is_rect_visible(card_rect) {
                 continue;
             }
-            let card_resp = ui.interact(card_rect, ui.id().with(("bloatcard", idx)), Sense::hover());
+            let card_resp =
+                ui.interact(card_rect, ui.id().with(("bloatcard", idx)), Sense::hover());
             let is_hovered = card_resp.hovered();
 
             let fill = if is_hovered { t.sunken } else { t.bg };

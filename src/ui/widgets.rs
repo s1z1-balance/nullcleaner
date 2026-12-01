@@ -215,9 +215,15 @@ pub fn theme_toggle_button(ui: &mut Ui, height: f32, dark: bool) -> Response {
     p.vline(rect.left() + 0.5, rect.y_range(), t.hairline());
     let icon_color = if hovered { t.invert_fg } else { t.muted };
     let (uri, bytes): (&str, &'static [u8]) = if dark {
-        ("bytes://sun.svg", include_bytes!("../../assets/icons/sun.svg"))
+        (
+            "bytes://sun.svg",
+            include_bytes!("../../assets/icons/sun.svg"),
+        )
     } else {
-        ("bytes://moon.svg", include_bytes!("../../assets/icons/moon.svg"))
+        (
+            "bytes://moon.svg",
+            include_bytes!("../../assets/icons/moon.svg"),
+        )
     };
     egui::Image::from_bytes(uri, bytes)
         .tint(icon_color)
@@ -284,7 +290,12 @@ pub fn filter_cells(
 
             ui.painter().rect_filled(rect, CornerRadius::same(6), fill);
             if is_on {
-                ui.painter().rect_stroke(rect, CornerRadius::same(6), t.hairline(), egui::StrokeKind::Inside);
+                ui.painter().rect_stroke(
+                    rect,
+                    CornerRadius::same(6),
+                    t.hairline(),
+                    egui::StrokeKind::Inside,
+                );
             }
 
             let text_rect = rect.shrink2(vec2(9.0, 0.0));

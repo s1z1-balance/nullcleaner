@@ -461,9 +461,11 @@ fn contains_ascii_case_insensitive_utf8(haystack: &[u8], needle_lower: &[u8]) ->
     if needle_lower.is_empty() || haystack.len() < needle_lower.len() {
         return false;
     }
-    haystack
-        .windows(needle_lower.len())
-        .any(|w| w.iter().zip(needle_lower).all(|(a, b)| a.to_ascii_lowercase() == *b))
+    haystack.windows(needle_lower.len()).any(|w| {
+        w.iter()
+            .zip(needle_lower)
+            .all(|(a, b)| a.to_ascii_lowercase() == *b)
+    })
 }
 
 fn contains_ascii_case_insensitive_utf16le(haystack: &[u8], needle_lower: &[u8]) -> bool {

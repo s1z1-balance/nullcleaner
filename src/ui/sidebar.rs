@@ -33,35 +33,50 @@ pub fn render_sidebar(
     let items = [
         (
             AppTab::Cleaner,
-            ("bytes://hard-drive.svg", include_bytes!("../../assets/icons/hard-drive.svg").as_slice()),
+            (
+                "bytes://hard-drive.svg",
+                include_bytes!("../../assets/icons/hard-drive.svg").as_slice(),
+            ),
             "Cleaner",
             "Files and privacy",
             counts.cleaner_count,
         ),
         (
             AppTab::Registry,
-            ("bytes://database.svg", include_bytes!("../../assets/icons/database.svg").as_slice()),
+            (
+                "bytes://database.svg",
+                include_bytes!("../../assets/icons/database.svg").as_slice(),
+            ),
             "Registry",
             "Integrity checks",
             counts.registry_count,
         ),
         (
             AppTab::Uninstaller,
-            ("bytes://app-window.svg", include_bytes!("../../assets/icons/app-window.svg").as_slice()),
+            (
+                "bytes://app-window.svg",
+                include_bytes!("../../assets/icons/app-window.svg").as_slice(),
+            ),
             "Uninstaller",
             "Installed apps",
             counts.uninstaller_count,
         ),
         (
             AppTab::Bloatware,
-            ("bytes://shield.svg", include_bytes!("../../assets/icons/shield.svg").as_slice()),
+            (
+                "bytes://shield.svg",
+                include_bytes!("../../assets/icons/shield.svg").as_slice(),
+            ),
             "Bloatware",
             "Apps and policies",
             counts.bloat_count,
         ),
         (
             AppTab::AuditLogs,
-            ("bytes://history.svg", include_bytes!("../../assets/icons/history.svg").as_slice()),
+            (
+                "bytes://history.svg",
+                include_bytes!("../../assets/icons/history.svg").as_slice(),
+            ),
             "Audit logs",
             "Session activity",
             counts.logs_count,
@@ -100,7 +115,13 @@ pub fn render_sidebar(
                     let p = ui.painter();
                     egui::Image::from_bytes(icon_uri, icon_bytes)
                         .tint(if active { t.accent_ink } else { t.muted })
-                        .paint_at(ui, Rect::from_center_size(pos2(rect.left() + 24.0, rect.center().y), vec2(18.0, 18.0)));
+                        .paint_at(
+                            ui,
+                            Rect::from_center_size(
+                                pos2(rect.left() + 24.0, rect.center().y),
+                                vec2(18.0, 18.0),
+                            ),
+                        );
                     p.text(
                         pos2(rect.left() + 44.0, rect.top() + 18.0),
                         Align2::LEFT_CENTER,

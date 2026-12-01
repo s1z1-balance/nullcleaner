@@ -76,7 +76,10 @@ where
                 app_name: app.display_name.clone(),
                 phase: UninstallPhase::Preparing,
                 fraction: 0.18,
-                detail: format!("Terminated {} active process(es) in install dir...", killed.len()),
+                detail: format!(
+                    "Terminated {} active process(es) in install dir...",
+                    killed.len()
+                ),
             });
         }
     }

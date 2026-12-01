@@ -22,11 +22,13 @@ pub fn render_toolbar(
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.add_space(16.0);
-            egui::ScrollArea::horizontal().id_salt("toolbar_filters").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    widgets::filter_cells(ui, selected_category, options, dark_mode);
+            egui::ScrollArea::horizontal()
+                .id_salt("toolbar_filters")
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        widgets::filter_cells(ui, selected_category, options, dark_mode);
+                    });
                 });
-            });
         });
         ui.horizontal(|ui| {
             ui.add_space(16.0);
@@ -57,6 +59,7 @@ pub fn render_toolbar(
         });
         ui.add_space(8.0);
     });
-    ui.painter().hline(ui.max_rect().x_range(), ui.cursor().top(), t.hairline());
+    ui.painter()
+        .hline(ui.max_rect().x_range(), ui.cursor().top(), t.hairline());
     action
 }

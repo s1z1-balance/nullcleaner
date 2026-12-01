@@ -116,8 +116,16 @@ fn browser_category_targets_scan_and_purge_correctly() {
         "AppData/Local/Vivaldi/User Data",
         "AppData/Roaming/Opera Software/Opera Stable",
     ] {
-        for name in ["Network/Cookies", "Network/Cookies-journal", "History", "Visited Links"] {
-            assert!(sb.root.join(root).join("Default").join(name).exists(), "{root}: {name}");
+        for name in [
+            "Network/Cookies",
+            "Network/Cookies-journal",
+            "History",
+            "Visited Links",
+        ] {
+            assert!(
+                sb.root.join(root).join("Default").join(name).exists(),
+                "{root}: {name}"
+            );
         }
     }
 

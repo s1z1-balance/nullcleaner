@@ -253,76 +253,78 @@ impl eframe::App for SystemCleanerApp {
                     }
                 }
                 match self.active_tab {
-                AppTab::Cleaner => {
-                    let actions: ViewActions = self.render_cleaner_tab(ui);
-                    trigger_scan |= actions.trigger_scan;
-                    trigger_purge |= actions.trigger_purge;
-                    if actions.single_purge_id.is_some() {
-                        single_purge_id = actions.single_purge_id;
-                    }
-                    if actions.rule_details_id.is_some() {
-                        rule_details_id = actions.rule_details_id;
-                    }
-                }
-                AppTab::Registry => {
-                    let actions: ViewActions = self.render_registry_tab(ui);
-                    trigger_scan |= actions.trigger_scan;
-                    trigger_purge |= actions.trigger_purge;
-                    if actions.single_purge_id.is_some() {
-                        single_purge_id = actions.single_purge_id;
-                    }
-                    if actions.rule_details_id.is_some() {
-                        rule_details_id = actions.rule_details_id;
-                    }
-                }
-                AppTab::Uninstaller => {
-                    let view_action = uninstaller_view::render_uninstaller_view(
-                        ui,
-                        &mut self.uninstaller_state,
-                        self.view_mode,
-                        self.dark_mode,
-                    );
-                    uninstaller_view::release_uploaded_icon_buffers(&mut self.uninstaller_state);
-                    match view_action {
-                        UninstallerViewAction::RescanApps => {
-                            trigger_apps_scan = true;
+                    AppTab::Cleaner => {
+                        let actions: ViewActions = self.render_cleaner_tab(ui);
+                        trigger_scan |= actions.trigger_scan;
+                        trigger_purge |= actions.trigger_purge;
+                        if actions.single_purge_id.is_some() {
+                            single_purge_id = actions.single_purge_id;
                         }
-                        UninstallerViewAction::OpenUninstallModal(app) => {
-                            let remnants = scan_app_remnants(&app);
-                            self.uninstaller_state.modal_remnants = remnants;
-                            self.uninstaller_state.modal_options = UninstallOptions::default();
-                            self.uninstaller_state.modal_app = Some(*app);
+                        if actions.rule_details_id.is_some() {
+                            rule_details_id = actions.rule_details_id;
                         }
-                        UninstallerViewAction::None => {}
                     }
-                }
-                AppTab::Bloatware => {
-                    match bloat_view::render_bloat_view(
-                        ui,
-                        &mut self.bloat_state,
-                        self.view_mode,
-                        self.dark_mode,
-                    ) {
-                        bloat_view::BloatViewAction::Rescan => trigger_bloat_scan = true,
-                        bloat_view::BloatViewAction::RequestConsent => {
-                            self.bloat_state.consent_requested = true;
-                            self.bloat_state.consent_ack = false;
+                    AppTab::Registry => {
+                        let actions: ViewActions = self.render_registry_tab(ui);
+                        trigger_scan |= actions.trigger_scan;
+                        trigger_purge |= actions.trigger_purge;
+                        if actions.single_purge_id.is_some() {
+                            single_purge_id = actions.single_purge_id;
                         }
-                        bloat_view::BloatViewAction::None => {}
+                        if actions.rule_details_id.is_some() {
+                            rule_details_id = actions.rule_details_id;
+                        }
                     }
-                }
-                AppTab::AuditLogs => {
-                    ScrollArea::vertical()
-                        .auto_shrink([false; 2])
-                        .show(ui, |ui| {
-                            logs_view::render_logs_view(
-                                ui,
-                                &self.metrics.status_text,
-                                &self.audit_log,
-                                self.dark_mode,
-                            );
-                        });
-                }
+                    AppTab::Uninstaller => {
+                        let view_action = uninstaller_view::render_uninstaller_view(
+                            ui,
+                            &mut self.uninstaller_state,
+                            self.view_mode,
+                            self.dark_mode,
+                        );
+                        uninstaller_view::release_uploaded_icon_buffers(
+                            &mut self.uninstaller_state,
+                        );
+                        match view_action {
+                            UninstallerViewAction::RescanApps => {
+                                trigger_apps_scan = true;
+                            }
+                            UninstallerViewAction::OpenUninstallModal(app) => {
+                                let remnants = scan_app_remnants(&app);
+                                self.uninstaller_state.modal_remnants = remnants;
+                                self.uninstaller_state.modal_options = UninstallOptions::default();
+                                self.uninstaller_state.modal_app = Some(*app);
+                            }
+                            UninstallerViewAction::None => {}
+                        }
+                    }
+                    AppTab::Bloatware => {
+                        match bloat_view::render_bloat_view(
+                            ui,
+                            &mut self.bloat_state,
+                            self.view_mode,
+                            self.dark_mode,
+                        ) {
+                            bloat_view::BloatViewAction::Rescan => trigger_bloat_scan = true,
+                            bloat_view::BloatViewAction::RequestConsent => {
+                                self.bloat_state.consent_requested = true;
+                                self.bloat_state.consent_ack = false;
+                            }
+                            bloat_view::BloatViewAction::None => {}
+                        }
+                    }
+                    AppTab::AuditLogs => {
+                        ScrollArea::vertical()
+                            .auto_shrink([false; 2])
+                            .show(ui, |ui| {
+                                logs_view::render_logs_view(
+                                    ui,
+                                    &self.metrics.status_text,
+                                    &self.audit_log,
+                                    self.dark_mode,
+                                );
+                            });
+                    }
                 }
             });
 
@@ -367,8 +369,11 @@ impl eframe::App for SystemCleanerApp {
                 } else {
                     egui::Color32::from_black_alpha(alpha)
                 };
-                ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("theme-transition")))
-                    .rect_filled(ctx.screen_rect(), egui::CornerRadius::ZERO, color);
+                ctx.layer_painter(egui::LayerId::new(
+                    egui::Order::Foreground,
+                    egui::Id::new("theme-transition"),
+                ))
+                .rect_filled(ctx.screen_rect(), egui::CornerRadius::ZERO, color);
                 ctx.request_repaint();
             } else {
                 self.theme_transition = None;
